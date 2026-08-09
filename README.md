@@ -483,7 +483,7 @@ MajsoulMax
     - `AutoLiqi` 是旧版网页客户端的 `code.js` / `liqi.json` / `lqc.lqbin`
       提取器。雀魂改用 Unity WebGL 后该仓库已归档，不再是本项目的
       更新来源。
-    - 当前数据来源是 [MajsoulData > Releases](https://github.com/Avenshy/MajsoulData/releases/latest)：
+    - 当前默认数据来源是自维护的 [JustSayHi2u/MajsoulData > Releases](https://github.com/JustSayHi2u/MajsoulData/releases/latest)：
         - `liqi.desc` 是用于解析 WebSocket protobuf 消息的协议描述符；
         - `max_data.yaml` 是从 Unity AssetBundle / Lua 表中提取的角色、皮肤、
           称号、道具、插图和表情 ID 清单。

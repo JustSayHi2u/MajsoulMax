@@ -128,18 +128,18 @@ tail -f logs/proxy.log | grep -E 'fetchInfo|fetchCharacterInfo|modify'
 
 ## 更新机制
 
-每次启动会检查 `Avenshy/MajsoulData` 最新 Release。下载内容会经过 GitHub 提供的
+每次启动会检查自维护的 `JustSayHi2u/MajsoulData` 最新 Release。下载内容会经过 GitHub 提供的
 SHA-256 校验、protobuf 描述符解析和配置字段校验，再以原子方式替换，避免半下载文件
 破坏启动。还会对比雀魂线上的 Unity `productVersion` 和 `bundle_hash.txt`。
 官方更新后如果 MajsoulData 尚未发布匹配快照，严格新鲜度检查会停止 mod；等其
 自动任务生成新 Release 后，再次启动即可下载新角色/皮肤清单和新版协议。实际图片、
 Spine 与音频仍由新版游戏客户端从官方 CDN 获取，不需要放进本仓库。
 
-如果上游停止维护，可 Fork `MajsoulData` 并保留其定时工作流；我们的更新器没有锁死
-上游账号，可切换到自维护 Fork：
+本分支已经将 `MajsoulData` Fork 到 `JustSayHi2u/MajsoulData` 并启用定时工作流，
+默认直接使用这份自维护数据。更新器没有锁死账号，排障时仍可临时切换到其他仓库：
 
 ```zsh
-MAJSOULMAX_DATA_REPOSITORY='你的GitHub用户名/MajsoulData' ./scripts/run_macos_web.sh
+MAJSOULMAX_DATA_REPOSITORY='Avenshy/MajsoulData' ./scripts/run_macos_web.sh
 ```
 
 仓库名会进行格式校验；Fork 的 Release 仍必须包含经过校验的 `max_data.yaml` 与

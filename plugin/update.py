@@ -13,7 +13,7 @@ from ruamel.yaml import YAML
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_DATA_REPOSITORY = "Avenshy/MajsoulData"
+DEFAULT_DATA_REPOSITORY = "JustSayHi2u/MajsoulData"
 MAX_REPOSITORY = "Avenshy/MajsoulMax"
 LIQI_FILES = {
     "max_data.yaml": ROOT / "config" / "max_data.yaml",

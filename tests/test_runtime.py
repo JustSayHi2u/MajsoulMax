@@ -90,6 +90,8 @@ class RuntimeTests(unittest.TestCase):
             )
 
     def test_data_repository_can_switch_to_a_maintained_fork(self):
+        with mock.patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(update._data_repository(), "JustSayHi2u/MajsoulData")
         with mock.patch.dict(
             "os.environ",
             {"MAJSOULMAX_DATA_REPOSITORY": "raybourne/MajsoulData"},
