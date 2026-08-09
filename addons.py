@@ -1,26 +1,23 @@
-import liqi_new
 import asyncio
-from mitmproxy.tools.dump import DumpMaster
-from mitmproxy.options import Options
-from loguru import logger
-from mitmproxy import http, ctx
-from plugin import helper, mod,replace
-from ruamel.yaml import YAML
+import os
+from pathlib import Path
 from sys import stdout
+
+from loguru import logger
+from mitmproxy import ctx, http
+from mitmproxy.options import Options
+from mitmproxy.tools.dump import DumpMaster
+from ruamel.yaml import YAML
+
 from plugin import update
 
-VERSION = "v2026.07.07"
-logger.warning(
-    f"\n\n雀魂MAX        作者：Avenshy        版本：{VERSION}\n\
-开源地址：https://github.com/Avenshy/MajsoulMax\n\n\
-本工具完全免费、开源，如果您为此付费，说明您被骗了！\n\
-本工具仅供学习交流，请在下载后24小时内删除，不得用于商业用途，否则后果自负！\n\
-本工具有可能导致账号被封禁，给猫粮充钱才是正道！\n\n\
-请作者喝咖啡：\n\
-爱发电，支持支付宝、微信：https://afdian.net/a/Avenshy\n\
-Patreon，支持Paypal、信用卡：https://patreon.com/Avenshy\n\n\
-再次重申：脚本完全免费使用，没有收费功能，请喝咖啡完全自愿，作者非常感谢您！\n\n"
-)
+
+ROOT = Path(__file__).resolve().parent
+os.chdir(ROOT)
+
+UPSTREAM_VERSION = "v2026.07.07"
+VERSION = "v2026.08.09-macos.4"
+DEFAULT_LIQI_VERSION = "0.16.257-4.0.45"
 
 logger.remove()
 logger.add(
@@ -28,150 +25,301 @@ logger.add(
     colorize=True,
     format="<cyan>[{time:HH:mm:ss.SSS}]</cyan> <level>{message}</level>",
 )
-# 导入配置
+logger.warning(
+    "\n雀魂MAX macOS/modern 分支 版本：{}\n"
+    "仅修改本机显示，但仍存在违反游戏规则和封号风险。\n"
+    "上游项目：https://github.com/Avenshy/MajsoulMax\n",
+    VERSION,
+)
+
+
+def _deep_merge(target: dict, source: dict | None) -> dict:
+    for key, value in (source or {}).items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            _deep_merge(target[key], value)
+        else:
+            target[key] = value
+    return target
+
+
 yaml = YAML()
-SETTINGS = yaml.load("""\
+SETTINGS = yaml.load(
+    f"""\
 # 插件配置，true为开启，false为关闭
 plugin_enable:
-  mod: true  # mod用于解锁全部角色、皮肤、装扮等
-  helper: false  # helper用于将对局发送至雀魂小助手，不使用小助手请勿开启
-  replace: false  # replace用于替换雀魂的游戏内容
+  mod: true
+  helper: false
+  replace: false
 # liqi用于解析雀魂消息
 liqi:
-  auto_update: true  # 是否自动更新
-  github_token: '' # 仅供自己使用，请勿泄漏给任何人
-  liqi_version: '0.16.243-4.0.45'  # 本地liqi文件版本
-""")
+  auto_update: true
+  strict_freshness: true
+  github_token: ''
+  liqi_version: '{DEFAULT_LIQI_VERSION}'
+"""
+)
+settings_path = ROOT / "config" / "settings.yaml"
 try:
-    with open("./config/settings.yaml", "r", encoding="utf-8") as f:
-        SETTINGS.update(yaml.load(f))
-except:
-    logger.warning(
-        """首次运行，默认启用mod，禁用helper\n
-        如需使用，请修改 ./config/settings.yaml 文件\n
-        修改完成后重新启动即可\n
-        """
+    with settings_path.open("r", encoding="utf-8") as file:
+        _deep_merge(SETTINGS, yaml.load(file))
+except FileNotFoundError:
+    logger.warning("首次运行：已生成默认配置 config/settings.yaml")
+except Exception as error:
+    logger.error(f"读取配置失败，将使用安全默认值：{error}")
+
+if SETTINGS["liqi"]["auto_update"] and os.getenv("MAJSOULMAX_OFFLINE") != "1":
+    logger.info("正在检查协议与资源数据更新……")
+    SETTINGS["liqi"]["liqi_version"] = update.update(
+        max_version=UPSTREAM_VERSION,
+        liqi_version=SETTINGS["liqi"]["liqi_version"],
+        token=SETTINGS["liqi"]["github_token"],
     )
+    if SETTINGS["plugin_enable"]["mod"] and SETTINGS["liqi"]["strict_freshness"]:
+        try:
+            update.verify_live_freshness(
+                SETTINGS["liqi"]["liqi_version"],
+                SETTINGS["liqi"]["github_token"],
+            )
+        except Exception as error:
+            logger.critical(
+                "安全停止：无法确认本地解锁数据与官方最新资源一致：{}",
+                error,
+            )
+            raise SystemExit(2) from error
+elif os.getenv("MAJSOULMAX_OFFLINE") == "1":
+    logger.warning(
+        "离线模式：跳过协议、资源数据更新和官方新鲜度检查；"
+        "此模式不保证是最新资源"
+    )
+
+settings_path.parent.mkdir(parents=True, exist_ok=True)
+with settings_path.open("w", encoding="utf-8") as file:
+    yaml.dump(SETTINGS, file)
+
+# The protocol must be imported only after the updater has installed liqi.desc.
+import liqi_new  # noqa: E402
+from plugin import helper, mod, replace  # noqa: E402
 
 
 MOD_ENABLE = SETTINGS["plugin_enable"]["mod"]
 HELPER_ENABLE = SETTINGS["plugin_enable"]["helper"]
-REPLACE_ENABLE = SETTINGS['plugin_enable']["replace"]
-if SETTINGS["liqi"]["auto_update"]:
-    logger.info("正在检测更新，请稍候……")
-    try:
-        result = update.update(
-            max_version = VERSION,
-            liqi_version = SETTINGS["liqi"]["liqi_version"],
-            token = SETTINGS["liqi"]["github_token"]
-        )
-        SETTINGS["liqi"]["liqi_version"] = result
-    except:
-        logger.critical("更新失败！可能会导致部分消息无法解析！")
-with open("./config/settings.yaml", "w", encoding="utf-8") as f:
-    yaml.dump(SETTINGS, f)
+REPLACE_ENABLE = SETTINGS["plugin_enable"]["replace"]
+VERBOSE_PROTOCOL_LOG = os.getenv("MAJSOULMAX_VERBOSE_PROTOCOL") == "1"
+
 logger.success(
-    f"""已载入配置：\n
-    启用mod: {MOD_ENABLE}\n
-    启用helper：{HELPER_ENABLE}\n
-    启用replace：{REPLACE_ENABLE}\n
-    """
+    "已载入配置：mod={} helper={} replace={} 协议={}",
+    MOD_ENABLE,
+    HELPER_ENABLE,
+    REPLACE_ENABLE,
+    SETTINGS["liqi"]["liqi_version"],
 )
-if MOD_ENABLE:
-    mod_plugin = mod.mod(VERSION)
-if HELPER_ENABLE:
-    helper_plugin = helper.helper()
-if REPLACE_ENABLE:
-    replace_plugin = replace.replace()
-liqi_proto = liqi_new.LiqiProto()
+
+mod_plugin = mod.mod(VERSION) if MOD_ENABLE else None
+helper_plugin = helper.helper() if HELPER_ENABLE else None
+replace_plugin = replace.replace() if REPLACE_ENABLE else None
+
 if not (MOD_ENABLE or HELPER_ENABLE or REPLACE_ENABLE):
-    logger.warning(
-        "请注意，当前没有开启任何功能，请修改./config/settings.yaml文件并重新启动！"
-    )
+    logger.warning("当前没有开启任何功能，请修改 config/settings.yaml 后重新启动")
 
 
 class MajsoulMaxAddon:
+    def __init__(self):
+        self.liqi_parsers: dict[str, liqi_new.LiqiProto] = {}
+
+    def _parser(self, flow: http.HTTPFlow) -> liqi_new.LiqiProto:
+        return self.liqi_parsers.setdefault(flow.id, liqi_new.LiqiProto())
+
     def websocket_message(self, flow: http.HTTPFlow):
-        # 在捕获到WebSocket消息时触发
-        assert flow.websocket is not None  # make type checker happy
+        assert flow.websocket is not None
         message = flow.websocket.messages[-1]
-        # 不解析ob消息
+
         if flow.request.path == "/ob":
-            if message.from_client is False:
-                logger.debug(f"接收到（未解析）：{message.content}")
-            else:
-                logger.debug(f"已发送（未解析）：{message.content}")
+            logger.debug("跳过 /ob WebSocket 消息（{} bytes）", len(message.content))
             return
-        # 解析proto消息
-        if MOD_ENABLE:
-            # 如果启用mod，就把WS消息丢进mod里
-            if not message.injected: # 不解析MAX自己插入的WS消息
-                modify, drop, msg, inject, inject_msg = mod_plugin.main(
-                    message, liqi_proto
+
+        # 本地预览响应已经由 mitmproxy 直接发给客户端，不参与真实
+        # 请求/响应的 parser 队列，否则会污染后续 RPC 消息 ID 映射。
+        if message.injected:
+            logger.debug("已向客户端注入本地预览响应（{} bytes）", len(message.content))
+            return
+
+        parser = self._parser(flow)
+        modify = False
+        drop = False
+        try:
+            protected_request = (
+                mod_plugin.protected_request_identity(message)
+                if mod_plugin is not None
+                else None
+            )
+        except Exception:
+            if message.from_client and mod_plugin is not None and mod_plugin.preview_only:
+                message.drop()
+                logger.exception(
+                    "安全失败关闭：无法分类出站 RPC，已直接丢弃"
                 )
-                if drop: 
+                return
+            logger.exception("无法分类 WebSocket RPC，将保留原始消息")
+            protected_request = None
+
+        if mod_plugin is not None and not message.injected:
+            try:
+                modify, drop, msg, inject, inject_msg = mod_plugin.main(message, parser)
+            except Exception:
+                if protected_request is not None:
+                    message.drop()
+                    message_id, method_name = protected_request
+                    local_response = mod_plugin.local_response(
+                        method_name, message_id, parser
+                    )
+                    ctx.master.commands.call(
+                        "inject.websocket", flow, True, local_response, False
+                    )
+                    logger.critical(
+                        "安全失败关闭：{} 处理异常，仍未发送服务器",
+                        method_name,
+                    )
+                    return
+                logger.exception("mod 处理消息失败，已保留原始消息")
+            else:
+                if protected_request is not None and not drop:
+                    message_id, method_name = protected_request
+                    drop = True
+                    modify = False
+                    inject = True
+                    inject_msg = [
+                        mod_plugin.local_response(method_name, message_id, parser)
+                    ]
+                    logger.critical(
+                        "安全兜底拦截：{} 未被 mod 处理，已阻止出站",
+                        method_name,
+                    )
+                if message.from_client and modify and mod_plugin.preview_only:
+                    identity = mod_plugin.request_identity(message)
+                    if identity is not None:
+                        message_id, method_name = identity
+                        drop = True
+                        modify = False
+                        inject = True
+                        inject_msg = [
+                            mod_plugin.local_response(method_name, message_id, parser)
+                        ]
+                        logger.critical(
+                            "安全兜底拦截：预览模式禁止任何出站改写 {}",
+                            method_name,
+                        )
+                if drop:
                     message.drop()
                 if inject:
-                    ctx.master.commands.call(
-                        "inject.websocket", flow, True, inject_msg, False
+                    local_messages = (
+                        inject_msg
+                        if isinstance(inject_msg, (list, tuple))
+                        else [inject_msg]
                     )
+                    for local_message in local_messages:
+                        ctx.master.commands.call(
+                            "inject.websocket", flow, True, local_message, False
+                        )
                 if modify:
-                    # 如果被mod修改就同步变更
                     message.content = msg
-        try:
-            result = liqi_proto.parse(message) # 解析消息
-        except:
-            if message.from_client is False:
-                logger.error(f"接收到(error):{message.content}")
-            else:
-                logger.error(f"已发送(error):{message.content}")
-        else:
-            if message.from_client is False:
-                if message.injected:
-                    logger.success(f"接收到(injected)：{result}")
-                elif MOD_ENABLE and modify:
-                    logger.success(f"接收到(modify)：{result}")
-                elif MOD_ENABLE and drop:
-                    logger.success(f"接收到(drop)：{result}")
-                else:
-                    logger.info(f"接收到：{result}")
-                if HELPER_ENABLE:
-                    # 如果启用helper，就把消息丢进helper里
-                    helper_plugin.main(result)
-            else:
-                if MOD_ENABLE and modify:
-                    logger.success(f"已发送(modify)：{result}")
-                else:
-                    logger.info(f"已发送：{result}")
-    def request(self,flow: http.HTTPFlow):
-        # 在捕获到HTTP消息时触发
-        if REPLACE_ENABLE:
-            # 如果启用replace，就把HTTP消息丢进replace里
-            path = replace_plugin.main(flow.request)
-            if path != '':
-                with open(f"./replace{path}","rb") as f:
-                    if (body := f.read() )!=b"":
-                        flow.response = http.Response.make(200, body) #,  {"Content-Type": "image/png"})
-                        logger.success(f"已替换(replace)：{flow.request.path}")
-                    else:
-                        logger.error(f"替换错误(error):{flow.request.path}")
 
-addons = [MajsoulMaxAddon()]
+        if drop:
+            logger.success("已丢弃 WebSocket 消息")
+            return
+
+        try:
+            result = parser.parse(message)
+        except Exception as error:
+            direction = "接收" if not message.from_client else "发送"
+            logger.warning(
+                "{}消息解析失败（{} bytes）：{}",
+                direction,
+                len(message.content),
+                error,
+            )
+            return
+
+        direction = "接收" if not message.from_client else "发送"
+        state = "injected" if message.injected else "modify" if modify else "pass"
+        if VERBOSE_PROTOCOL_LOG:
+            logger.info("{}({})：{}", direction, state, result)
+        else:
+            logger.info(
+                "{}({}) id={} method={}",
+                direction,
+                state,
+                result["id"],
+                result["method"],
+            )
+        if not message.from_client and helper_plugin is not None:
+            helper_plugin.main(result)
+
+    def websocket_end(self, flow: http.HTTPFlow):
+        self.liqi_parsers.pop(flow.id, None)
+
+    def request(self, flow: http.HTTPFlow):
+        if (
+            flow.request.host in {"127.0.0.1", "localhost"}
+            and flow.request.path == "/majsoulmax.pac"
+        ):
+            pac = (ROOT / "config" / "majsoul-proxy.pac").read_text(encoding="utf-8")
+            pac = pac.replace("__PROXY_HOST__", os.getenv("MAJSOULMAX_HOST", "127.0.0.1"))
+            pac = pac.replace("__PROXY_PORT__", os.getenv("MAJSOULMAX_PORT", "23410"))
+            pac = pac.replace("__PROXY_ASSETS__", "true" if REPLACE_ENABLE else "false")
+            flow.response = http.Response.make(
+                200,
+                pac.encode("utf-8"),
+                {
+                    "Content-Type": "application/x-ns-proxy-autoconfig; charset=utf-8",
+                    "Cache-Control": "no-store",
+                },
+            )
+            return
+        if replace_plugin is None:
+            return
+        path = replace_plugin.main(flow.request)
+        if not path:
+            return
+        replacement_root = (ROOT / "replace").resolve()
+        replacement = (replacement_root / path.lstrip("/")).resolve()
+        if not replacement.is_relative_to(replacement_root):
+            logger.error("拒绝 replace 目录之外的替换路径：{}", path)
+            return
+        try:
+            body = replacement.read_bytes()
+        except OSError as error:
+            logger.error("替换文件读取失败 {}：{}", replacement, error)
+            return
+        if not body:
+            logger.error("替换文件为空：{}", replacement)
+            return
+        flow.response = http.Response.make(200, body)
+        logger.success("已替换：{}", flow.request.path)
+
+
+ADDON = MajsoulMaxAddon()
+addons = [ADDON]
+
 
 async def start_mitm():
-    # 创建 mitmproxy 配置
-    opts = Options(listen_host="0.0.0.0", listen_port=23410, ssl_insecure=True)
-    # 创建 DumpMaster，类似于 mitmdump 的功能
-    master = DumpMaster(opts)
-    # 加载自定义插件
-    master.addons.add(MajsoulMaxAddon())
+    listen_host = os.getenv("MAJSOULMAX_HOST", "127.0.0.1")
+    listen_port = int(os.getenv("MAJSOULMAX_PORT", "23410"))
+    options = Options(
+        listen_host=listen_host,
+        listen_port=listen_port,
+        ssl_insecure=True,
+    )
+    master = DumpMaster(options)
+    master.addons.add(ADDON)
+    logger.success("本地 HTTP(S) 代理已准备监听 {}:{}", listen_host, listen_port)
     try:
-        # 启动 mitmproxy
         await master.run()
-        master
-    except KeyboardInterrupt:
+    finally:
         master.shutdown()
 
 
 if __name__ == "__main__":
-    asyncio.run(start_mitm())
+    try:
+        asyncio.run(start_mitm())
+    except KeyboardInterrupt:
+        pass

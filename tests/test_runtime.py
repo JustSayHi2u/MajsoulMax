@@ -1,0 +1,452 @@
+import json
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import liqi_new
+from plugin import mod, update
+from proto import basic_pb2, liqi_pb2
+from protobuf_compat import message_to_dict
+from ruamel.yaml import YAML
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class FlowMessage:
+    def __init__(self, content: bytes, from_client: bool):
+        self.content = content
+        self.from_client = from_client
+
+
+def rpc_frame(kind: liqi_new.MsgType, message_id: int, method: str, payload) -> bytes:
+    envelope = basic_pb2.BaseMessage(
+        method_name=method,
+        data=payload.SerializeToString(),
+    )
+    return bytes([kind.value]) + message_id.to_bytes(2, "little") + envelope.SerializeToString()
+
+
+class RuntimeTests(unittest.TestCase):
+    def test_pac_keeps_static_assets_direct_unless_replace_is_enabled(self):
+        pac = (ROOT / "config" / "majsoul-proxy.pac").read_text(encoding="utf-8")
+        self.assertIn('"route-*.maj-soul.com"', pac)
+        self.assertIn('var proxyAssets = "__PROXY_ASSETS__" === "true";', pac)
+        self.assertIn("if (proxyAssets)", pac)
+        self.assertIn('return "DIRECT";', pac)
+
+    def test_current_descriptor_exposes_mod_message_types(self):
+        for name in ("ResLogin", "ResFetchInfo", "ResAuthGame", "ActionNewRound"):
+            with self.subTest(name=name):
+                self.assertTrue(hasattr(liqi_pb2, name))
+
+    def test_request_response_pair_round_trip(self):
+        parser = liqi_new.LiqiProto()
+        request = liqi_pb2.ReqLoginBeat(contract="test-contract")
+        parsed_request = parser.parse(
+            FlowMessage(
+                rpc_frame(
+                    liqi_new.MsgType.Req,
+                    42,
+                    ".lq.Lobby.loginBeat",
+                    request,
+                ),
+                from_client=True,
+            )
+        )
+        self.assertEqual(parsed_request["data"]["contract"], "test-contract")
+
+        response = liqi_pb2.ResCommon()
+        parsed_response = parser.parse(
+            FlowMessage(
+                rpc_frame(liqi_new.MsgType.Res, 42, "", response),
+                from_client=False,
+            )
+        )
+        self.assertEqual(parsed_response["method"], ".lq.Lobby.loginBeat")
+        self.assertNotIn(42, parser.res_type)
+
+    def test_json_compat_prints_scalar_defaults(self):
+        self.assertEqual(message_to_dict(liqi_pb2.ReqLoginBeat()), {"contract": ""})
+
+    def test_rpc_json_matches_descriptor(self):
+        descriptor_map = update._rpc_map_from_descriptor(
+            (ROOT / "proto" / "liqi.desc").read_bytes()
+        )
+        installed_map = json.loads((ROOT / "proto" / "liqi.json").read_text(encoding="utf-8"))
+        self.assertEqual(installed_map, descriptor_map)
+        self.assertGreaterEqual(len(installed_map), 400)
+
+    def test_live_freshness_comparison_fails_closed_on_new_bundle(self):
+        installed = {"product_version": "4.0.45", "bundle_hash": "known"}
+        update._assert_matching_client(
+            installed,
+            {"product_version": "4.0.45", "bundle_hash": "known"},
+        )
+        with self.assertRaises(update.StaleDataError):
+            update._assert_matching_client(
+                installed,
+                {"product_version": "4.0.46", "bundle_hash": "new"},
+            )
+
+    def test_preview_mode_forces_low_risk_settings(self):
+        save_settings = mock.patch.object(mod.mod, "SaveSettings")
+        save_settings.start()
+        self.addCleanup(save_settings.stop)
+        plugin = mod.mod("test")
+
+        config = plugin.settings["config"]
+        self.assertTrue(config["preview_only"])
+        self.assertFalse(config["emoji"])
+        self.assertEqual(config["nickname"], "")
+        self.assertEqual(config["verified"], 0)
+        self.assertFalse(config["bianjietishi"])
+        self.assertFalse(config["show_server"])
+        self.assertFalse(config["anti_replace_nickname"])
+        self.assertFalse(config["safe_mode"])
+        self.assertEqual(config["random_character"], {"enabled": False, "pool": []})
+        self.assertEqual(
+            config["local_display"],
+            {
+                "nickname": "",
+                "rank_4p": {"id": 0, "score": 0},
+                "rank_3p": {"id": 0, "score": 0},
+            },
+        )
+
+        config["preview_only"] = False
+        plugin.ApplyPreviewSafety()
+        self.assertTrue(config["preview_only"])
+
+    def test_preview_actions_are_answered_locally_without_server_forward(self):
+        save_settings = mock.patch.object(mod.mod, "SaveSettings")
+        save_settings.start()
+        self.addCleanup(save_settings.stop)
+        plugin = mod.mod("test")
+        parser = liqi_new.LiqiProto()
+        methods = sorted(plugin.LOCAL_ONLY_REQUESTS)
+
+        for message_id, method in enumerate(methods, start=100):
+            request_type = parser.rpc_map[method]["req"]
+            request = liqi_pb2.message_class(request_type)()
+            frame = FlowMessage(
+                rpc_frame(liqi_new.MsgType.Req, message_id, method, request),
+                from_client=True,
+            )
+            modify, drop, _, inject, injected = plugin.main(frame, parser)
+
+            with self.subTest(method=method):
+                self.assertFalse(modify)
+                self.assertTrue(drop)
+                self.assertTrue(inject)
+                self.assertEqual(
+                    plugin.protected_request_identity(frame),
+                    (message_id, method),
+                )
+                self.assertIsInstance(injected, list)
+                self.assertGreaterEqual(len(injected), 1)
+                self.assertEqual(injected[0][0], liqi_new.MsgType.Res.value)
+                self.assertEqual(
+                    int.from_bytes(injected[0][1:3], "little"), message_id
+                )
+                response_envelope = basic_pb2.BaseMessage()
+                response_envelope.ParseFromString(injected[0][3:])
+                self.assertEqual(response_envelope.method_name, "")
+
+        self.assertIn(".lq.Lobby.useCommonView", methods)
+        self.assertIn(".lq.Lobby.changeAvatar", methods)
+        self.assertIn(".lq.Lobby.setHiddenCharacter", methods)
+        self.assertIn(".lq.Lobby.receiveEndingReward", methods)
+        self.assertIn(".lq.Lobby.useBagItem", methods)
+        self.assertIn(".lq.Lobby.mmoActivitySetCharacter", methods)
+        self.assertIn(".lq.Lobby.storyActivityUnlockEnding", methods)
+
+    def test_current_protocol_has_no_unguarded_asset_writes(self):
+        parser = liqi_new.LiqiProto()
+        mod.mod.AssertOutboundGuards(parser.rpc_map)
+
+        changed = dict(parser.rpc_map)
+        changed[".lq.Lobby.futureUnsafeAppearanceWrite"] = {
+            "req": ".lq.ReqChangeAvatar",
+            "resp": ".lq.ResCommon",
+        }
+        with self.assertRaises(RuntimeError):
+            mod.mod.AssertOutboundGuards(changed)
+
+    def test_preview_blocks_only_extra_game_emoji(self):
+        save_settings = mock.patch.object(mod.mod, "SaveSettings")
+        save_settings.start()
+        self.addCleanup(save_settings.stop)
+        plugin = mod.mod("test")
+        plugin.settings["config"]["local_display"] = {
+            "nickname": "只在本机显示",
+            "rank_4p": {"id": 10403, "score": 2333},
+            "rank_3p": {"id": 20402, "score": 1666},
+        }
+        parser = liqi_new.LiqiProto()
+        method = ".lq.FastTest.broadcastInGame"
+
+        for message_id, emoji_id, should_drop in ((200, 9, False), (201, 10, True)):
+            request = liqi_pb2.ReqBroadcastInGame(
+                content=json.dumps({"emo": emoji_id}),
+                except_self=False,
+            )
+            frame = FlowMessage(
+                rpc_frame(liqi_new.MsgType.Req, message_id, method, request),
+                from_client=True,
+            )
+            modify, drop, _, inject, _ = plugin.main(frame, parser)
+
+            with self.subTest(emoji_id=emoji_id):
+                self.assertFalse(modify)
+                self.assertEqual(drop, should_drop)
+                self.assertEqual(inject, should_drop)
+                self.assertEqual(
+                    plugin.protected_request_identity(frame) is not None,
+                    should_drop,
+                )
+
+    def test_preview_leaves_normal_outbound_gameplay_packets_unchanged(self):
+        save_settings = mock.patch.object(mod.mod, "SaveSettings")
+        save_settings.start()
+        self.addCleanup(save_settings.stop)
+        plugin = mod.mod("test")
+        parser = liqi_new.LiqiProto()
+        methods = (
+            ".lq.Lobby.loginBeat",
+            ".lq.FastTest.authGame",
+            ".lq.FastTest.inputOperation",
+        )
+
+        for message_id, method in enumerate(methods, start=300):
+            request_type = parser.rpc_map[method]["req"]
+            request = liqi_pb2.message_class(request_type)()
+            frame_bytes = rpc_frame(
+                liqi_new.MsgType.Req,
+                message_id,
+                method,
+                request,
+            )
+            frame = FlowMessage(frame_bytes, from_client=True)
+            modify, drop, modified, inject, _ = plugin.main(frame, parser)
+
+            with self.subTest(method=method):
+                self.assertFalse(modify)
+                self.assertFalse(drop)
+                self.assertFalse(inject)
+                self.assertEqual(modified, b"")
+                self.assertEqual(frame.content, frame_bytes)
+                self.assertIsNone(plugin.protected_request_identity(frame))
+
+    def test_local_display_changes_only_inbound_login_response(self):
+        save_settings = mock.patch.object(mod.mod, "SaveSettings")
+        save_settings.start()
+        self.addCleanup(save_settings.stop)
+        plugin = mod.mod("test")
+        plugin.settings["config"]["local_display"] = {
+            "nickname": "本地大厅名",
+            "rank_4p": {"id": 10502, "score": 3456},
+            "rank_3p": {"id": 20303, "score": 987},
+        }
+
+        parser = liqi_new.LiqiProto()
+        method = ".lq.Lobby.oauth2Login"
+        request_type = parser.rpc_map[method]["req"]
+        request_bytes = rpc_frame(
+            liqi_new.MsgType.Req,
+            77,
+            method,
+            liqi_pb2.message_class(request_type)(),
+        )
+        request = FlowMessage(request_bytes, from_client=True)
+        modify, drop, _, inject, _ = plugin.main(request, parser)
+        self.assertFalse(modify)
+        self.assertFalse(drop)
+        self.assertFalse(inject)
+        self.assertEqual(request.content, request_bytes)
+        parser.parse(request)
+
+        login = liqi_pb2.ResLogin(account_id=12345)
+        login.account.account_id = 12345
+        login.account.nickname = "服务器真实名"
+        login.account.level.id = 10101
+        login.account.level.score = 10
+        login.account.level3.id = 20101
+        login.account.level3.score = 10
+        response = FlowMessage(
+            rpc_frame(liqi_new.MsgType.Res, 77, "", login),
+            from_client=False,
+        )
+        modify, _, modified_frame, _, _ = plugin.main(response, parser)
+        self.assertTrue(modify)
+
+        envelope = basic_pb2.BaseMessage()
+        envelope.ParseFromString(modified_frame[3:])
+        account = liqi_pb2.ResLogin.FromString(envelope.data).account
+        self.assertEqual(account.nickname, "本地大厅名")
+        self.assertEqual((account.level.id, account.level.score), (10502, 3456))
+        self.assertEqual((account.level3.id, account.level3.score), (20303, 987))
+
+    def test_preview_auth_game_changes_only_local_players_appearance(self):
+        save_settings = mock.patch.object(mod.mod, "SaveSettings")
+        save_settings.start()
+        self.addCleanup(save_settings.stop)
+        plugin = mod.mod("test")
+        plugin.safe["account_id"] = 12345
+        plugin.settings["config"]["character"] = 200001
+        plugin.settings["config"]["characters"] = {200001: 400102}
+        plugin.settings["config"]["title"] = 600166
+        plugin.settings["config"]["views_index"] = 0
+        plugin.settings["config"]["views"] = {
+            0: [
+                {
+                    "slot": 6,
+                    "item_id": 308998,
+                    "type": 0,
+                    "item_id_list": [],
+                }
+            ]
+        }
+        plugin.settings["config"]["local_display"] = {
+            "nickname": "本地测试名",
+            "rank_4p": {"id": 10403, "score": 2333},
+            "rank_3p": {"id": 20402, "score": 1666},
+        }
+
+        parser = liqi_new.LiqiProto()
+        method = ".lq.FastTest.authGame"
+        request_type = parser.rpc_map[method]["req"]
+        request = FlowMessage(
+            rpc_frame(
+                liqi_new.MsgType.Req,
+                88,
+                method,
+                liqi_pb2.message_class(request_type)(),
+            ),
+            from_client=True,
+        )
+        request_result = plugin.main(request, parser)
+        self.assertFalse(request_result[0])
+        self.assertFalse(request_result[1])
+        self.assertFalse(request_result[3])
+        parser.parse(request)
+
+        auth_game = liqi_pb2.ResAuthGame()
+        local_player = auth_game.players.add(account_id=12345, avatar_id=400101)
+        local_player.nickname = "真实昵称"
+        local_player.level.id = 10101
+        local_player.level.score = 10
+        local_player.level3.id = 20101
+        local_player.level3.score = 10
+        local_player.character.charid = 200001
+        local_player.character.skin = 400101
+        local_player.character.level = 1
+        other_player = auth_game.players.add(account_id=54321, avatar_id=400201)
+        other_player.nickname = "其他玩家"
+        other_player.level.id = 10503
+        other_player.level.score = 8888
+        other_player.level3.id = 20503
+        other_player.level3.score = 7777
+        other_player.character.charid = 200002
+        other_player.character.skin = 400201
+        other_player.character.level = 2
+
+        response = FlowMessage(
+            rpc_frame(liqi_new.MsgType.Res, 88, "", auth_game),
+            from_client=False,
+        )
+        modify, _, modified_frame, _, _ = plugin.main(response, parser)
+        self.assertTrue(modify)
+
+        envelope = basic_pb2.BaseMessage()
+        envelope.ParseFromString(modified_frame[3:])
+        modified = liqi_pb2.ResAuthGame.FromString(envelope.data)
+        local_player, other_player = modified.players
+
+        self.assertEqual(local_player.character.charid, 200001)
+        self.assertEqual(local_player.character.skin, 400102)
+        self.assertEqual(local_player.avatar_id, 400102)
+        self.assertEqual(local_player.title, 600166)
+        self.assertEqual(local_player.nickname, "本地测试名")
+        self.assertEqual((local_player.level.id, local_player.level.score), (10403, 2333))
+        self.assertEqual((local_player.level3.id, local_player.level3.score), (20402, 1666))
+        self.assertEqual(local_player.character.level, 5)
+        self.assertEqual(local_player.views[0].slot, 6)
+        self.assertEqual(local_player.views[0].item_id, 308998)
+
+        self.assertEqual(other_player.character.charid, 200002)
+        self.assertEqual(other_player.character.skin, 400201)
+        self.assertEqual(other_player.avatar_id, 400201)
+        self.assertEqual(other_player.nickname, "其他玩家")
+        self.assertEqual((other_player.level.id, other_player.level.score), (10503, 8888))
+        self.assertEqual((other_player.level3.id, other_player.level3.score), (20503, 7777))
+        self.assertEqual(other_player.character.level, 2)
+        self.assertFalse(other_player.character.is_upgraded)
+        self.assertNotIn(method, plugin.PREVIEW_SKIP_RESPONSES)
+        self.assertIn(".lq.Lobby.fetchGameRecord", plugin.PREVIEW_SKIP_RESPONSES)
+
+    def test_fetch_info_unlocks_current_character_and_skin_catalog(self):
+        save_settings = mock.patch.object(mod.mod, "SaveSettings")
+        save_settings.start()
+        self.addCleanup(save_settings.stop)
+        plugin = mod.mod("test")
+
+        plugin.settings["config"]["character"] = 200001
+        plugin.settings["config"]["characters"] = {}
+        plugin.settings["config"]["star_chars"] = []
+        plugin.settings["config"]["loading_image"] = []
+        plugin.settings["config"]["views_index"] = 0
+        plugin.settings["config"]["views"] = {index: [] for index in range(10)}
+        plugin.settings["config"]["random_character"] = {
+            "enabled": False,
+            "pool": [],
+        }
+
+        parser = liqi_new.LiqiProto()
+        request = FlowMessage(
+            rpc_frame(
+                liqi_new.MsgType.Req,
+                73,
+                ".lq.Lobby.fetchInfo",
+                liqi_pb2.ReqCommon(),
+            ),
+            from_client=True,
+        )
+        modify, *_ = plugin.main(request, parser)
+        self.assertFalse(modify)
+        parser.parse(request)
+
+        response = FlowMessage(
+            rpc_frame(
+                liqi_new.MsgType.Res,
+                73,
+                "",
+                liqi_pb2.ResFetchInfo(),
+            ),
+            from_client=False,
+        )
+        modify, _, modified_frame, _, _ = plugin.main(response, parser)
+        self.assertTrue(modify)
+
+        envelope = basic_pb2.BaseMessage()
+        envelope.ParseFromString(modified_frame[3:])
+        modified = liqi_pb2.ResFetchInfo.FromString(envelope.data)
+        catalog = YAML(typ="safe").load(
+            (ROOT / "config" / "max_data.yaml").read_text(encoding="utf-8")
+        )
+
+        self.assertEqual(
+            len(modified.character_info.characters), len(catalog["character"])
+        )
+        self.assertEqual(list(modified.character_info.skins), catalog["skin"])
+        self.assertEqual(
+            list(modified.title_list.title_list), catalog["title"]
+        )
+        self.assertTrue(
+            all(character.level == 5 for character in modified.character_info.characters)
+        )
+        self.assertEqual(modified.character_info.main_character_id, 200001)
+
+
+if __name__ == "__main__":
+    unittest.main()

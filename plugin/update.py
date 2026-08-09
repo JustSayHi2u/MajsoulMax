@@ -1,115 +1,315 @@
-import os
-import requests
+import hashlib
 import json
+import os
+import re
+import tempfile
+from pathlib import Path
+from urllib.parse import urljoin, urlsplit
+
+import requests
+from google.protobuf import descriptor_pb2, descriptor_pool
 from loguru import logger
-from google.protobuf import descriptor_pb2
-from google.protobuf import descriptor_pool
+from ruamel.yaml import YAML
 
-LIQI_FILES = {"max_data.yaml": "config", "liqi.desc": "proto"}
 
-def _auth_headers(token: str):
-    headers = {"X-GitHub-Api-Version": "2022-11-28"}
-    if token != "":
+ROOT = Path(__file__).resolve().parents[1]
+DATA_REPOSITORY = "Avenshy/MajsoulData"
+MAX_REPOSITORY = "Avenshy/MajsoulMax"
+LIQI_FILES = {
+    "max_data.yaml": ROOT / "config" / "max_data.yaml",
+    "liqi.desc": ROOT / "proto" / "liqi.desc",
+}
+
+
+class StaleDataError(RuntimeError):
+    """线上客户端与已安装的 MajsoulData 快照不一致。"""
+
+
+def _auth_headers(token: str) -> dict[str, str]:
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    if token:
         headers["Authorization"] = f"Bearer {token}"
     return headers
 
 
-def _download_liqi_latest_release(token: str):
-    req = requests.get(
-        "https://api.github.com/repos/Avenshy/MajsoulData/releases/latest",
-        timeout=10,
+def _latest_release(repository: str, token: str) -> requests.Response:
+    response = requests.get(
+        f"https://api.github.com/repos/{repository}/releases/latest",
+        timeout=15,
         headers=_auth_headers(token),
     )
-    return req
+    if response.status_code == 403 and response.headers.get("X-RateLimit-Remaining") == "0":
+        raise RuntimeError("GitHub API rate limit exhausted")
+    response.raise_for_status()
+    return response
 
-def _download_max_latest_release(token: str):
-    req = requests.get(
-        "https://api.github.com/repos/Avenshy/MajsoulMax/releases/latest",
-        timeout=10,
-        headers=_auth_headers(token),
+
+def _get_json(url: str, token: str = "", timeout: int = 15) -> dict:
+    response = requests.get(url, timeout=timeout, headers=_auth_headers(token))
+    response.raise_for_status()
+    return response.json()
+
+
+def _choose_url(entries: list[dict]) -> str:
+    if not entries:
+        raise ValueError("URL 列表为空")
+    ordered = sorted(
+        entries,
+        key=lambda item: (item.get("Priority", 0), item.get("weight", 0)),
+        reverse=True,
     )
-    return req
+    url = ordered[0].get("url")
+    if not url:
+        raise ValueError("URL 配置缺少 url")
+    return url
 
-def _download_liqi_assets(release: dict, token: str):
+
+def _release_metadata(version: str, token: str) -> dict:
+    metadata = _get_json(
+        f"https://raw.githubusercontent.com/{DATA_REPOSITORY}/{version}/data/meta.json",
+        token,
+    )
+    required = {
+        "client_url",
+        "issuer",
+        "product_version",
+        "bundle_profile",
+        "bundle_hash",
+    }
+    missing = required - set(metadata)
+    if missing:
+        raise ValueError(f"MajsoulData meta.json 缺少字段: {sorted(missing)}")
+    if not version.endswith(f"-{metadata['product_version']}"):
+        raise ValueError(
+            f"MajsoulData 标签 {version} 与 product_version "
+            f"{metadata['product_version']} 不一致"
+        )
+    return metadata
+
+
+def _live_client_metadata(metadata: dict, timeout: int = 15) -> dict[str, str]:
+    client_url = metadata["client_url"]
+    response = requests.get(client_url, timeout=timeout)
+    response.raise_for_status()
+    product_match = re.search(
+        r"productVersion\s*:\s*['\"]([^'\"]+)['\"]",
+        response.text,
+    )
+    if product_match is None:
+        raise ValueError("无法从雀魂页面读取 productVersion")
+
+    origin = f"{urlsplit(client_url).scheme}://{urlsplit(client_url).netloc}"
+    issuer = metadata["issuer"]
+    client_settings = _get_json(
+        f"{origin}/assetbundles/clientBundleSettings/{issuer}-release.json",
+        timeout=timeout,
+    )
+    warehouses = client_settings.get("warehouses") or []
+    if not warehouses:
+        raise ValueError("clientBundleSettings 缺少 warehouses")
+    warehouse = warehouses[0]
+    warehouse_url = urljoin(
+        _choose_url(warehouse.get("urls") or []).rstrip("/") + "/",
+        str(warehouse["warehouseSettingPath"]).lstrip("/"),
+    )
+    warehouse_settings = _get_json(warehouse_url, timeout=timeout)
+    bundle_root = urljoin(
+        _choose_url(warehouse_settings.get("urls") or []).rstrip("/") + "/",
+        str(warehouse_settings["bundlePath"]).lstrip("/"),
+    ).rstrip("/")
+    bundle_hash_url = (
+        f"{bundle_root}/{metadata['bundle_profile']}/bundle_hash.txt"
+    )
+    bundle_hash_response = requests.get(bundle_hash_url, timeout=timeout)
+    bundle_hash_response.raise_for_status()
+
+    return {
+        "product_version": product_match.group(1),
+        "bundle_hash": bundle_hash_response.text.strip(),
+    }
+
+
+def _assert_matching_client(metadata: dict, live: dict) -> None:
+    mismatches = []
+    for key in ("product_version", "bundle_hash"):
+        if metadata.get(key) != live.get(key):
+            mismatches.append(
+                f"{key}: data={metadata.get(key)!r}, live={live.get(key)!r}"
+            )
+    if mismatches:
+        raise StaleDataError("雀魂线上资源已更新；" + "; ".join(mismatches))
+
+
+def verify_live_freshness(version: str, token: str = "") -> dict:
+    """核对 Release 快照与雀魂官方 Unity/AssetBundle 版本。"""
+    metadata = _release_metadata(version, token)
+    live = _live_client_metadata(metadata)
+    _assert_matching_client(metadata, live)
+    logger.success(
+        "官方资源新鲜度校验通过：Unity={} Bundle={}",
+        live["product_version"],
+        live["bundle_hash"],
+    )
+    return live
+
+
+def _download_assets(release: dict, token: str) -> dict[str, bytes]:
     assets = {
         item["name"]: item
         for item in release.get("assets", [])
-        if item["name"] in LIQI_FILES.keys()
+        if item["name"] in LIQI_FILES
     }
-    if len(assets) != len(LIQI_FILES.keys()):
-        missing = {name for name in LIQI_FILES.keys() if name not in assets}
-        raise FileNotFoundError(f"发布页缺少文件: {missing}")
+    missing = set(LIQI_FILES) - set(assets)
+    if missing:
+        raise FileNotFoundError(f"发布页缺少文件: {sorted(missing)}")
 
     blobs = {}
-    for name in LIQI_FILES.keys():
-        item = assets[name]
+    for name, item in assets.items():
         logger.warning(f"下载 {name} 中……")
-        req = requests.get(
-            item["browser_download_url"], timeout=10, headers=_auth_headers(token)
+        response = requests.get(
+            item["browser_download_url"],
+            timeout=30,
+            headers=_auth_headers(token),
         )
-        blobs[name] = req.content
-        logger.success(f"下载 {name} 成功！")
+        response.raise_for_status()
+        blob = response.content
+        digest = item.get("digest", "")
+        if digest.startswith("sha256:"):
+            actual = hashlib.sha256(blob).hexdigest()
+            expected = digest.removeprefix("sha256:")
+            if actual != expected:
+                raise ValueError(f"{name} SHA-256 校验失败")
+        blobs[name] = blob
+        logger.success(f"下载 {name} 成功")
     return blobs
 
-def _generate_liqi_json():
+
+def _installed_assets_match_release(release: dict) -> bool:
+    assets = {
+        item["name"]: item
+        for item in release.get("assets", [])
+        if item["name"] in LIQI_FILES
+    }
+    if set(assets) != set(LIQI_FILES):
+        return False
+    for name, path in LIQI_FILES.items():
+        if not path.is_file():
+            return False
+        digest = assets[name].get("digest", "")
+        if digest.startswith("sha256:"):
+            actual = hashlib.sha256(path.read_bytes()).hexdigest()
+            if actual != digest.removeprefix("sha256:"):
+                return False
+    try:
+        _validate_max_data(LIQI_FILES["max_data.yaml"].read_bytes())
+        _rpc_map_from_descriptor(LIQI_FILES["liqi.desc"].read_bytes())
+    except Exception:
+        return False
+    return True
+
+
+def _validate_max_data(blob: bytes) -> None:
+    data = YAML(typ="safe").load(blob.decode("utf-8"))
+    required = {"character", "skin", "title", "item", "loading_image", "emoji", "endings"}
+    missing = required - set(data or {})
+    if missing:
+        raise ValueError(f"max_data.yaml 缺少字段: {sorted(missing)}")
+
+
+def _rpc_map_from_descriptor(blob: bytes) -> dict[str, dict[str, str]]:
     fds = descriptor_pb2.FileDescriptorSet()
-    with open("./proto/liqi.desc", "rb") as f:
-        fds.ParseFromString(f.read())
+    fds.ParseFromString(blob)
+    if not fds.file:
+        raise ValueError("liqi.desc 为空")
 
     pool = descriptor_pool.DescriptorPool()
-    for file in fds.file:
-        pool.Add(file)
+    pending = list(fds.file)
+    while pending:
+        deferred = []
+        for file in pending:
+            try:
+                pool.Add(file)
+            except TypeError:
+                deferred.append(file)
+        if len(deferred) == len(pending):
+            names = ", ".join(file.name for file in deferred)
+            raise ValueError(f"liqi.desc 依赖不完整: {names}")
+        pending = deferred
+
     rpc_map = {}
     for file in fds.file:
-        package = file.package  # lq
-
         for service in file.service:
-            service_name = service.name  # Lobby
-
             for method in service.method:
-                method_name = method.name
-
-                full_method = f".{package}.{service_name}.{method_name}"
-
-                rpc_map[full_method] = {
+                rpc_map[f".{file.package}.{service.name}.{method.name}"] = {
                     "req": method.input_type,
-                    "resp": method.output_type
+                    "resp": method.output_type,
                 }
-    with open('./proto/liqi.json', 'w') as f:
-        json.dump(rpc_map, f,  separators=(',', ':'),indent =None)
+    if not rpc_map:
+        raise ValueError("liqi.desc 未包含 RPC 服务")
+    return rpc_map
 
 
-def update(max_version, liqi_version, token):
-    req = _download_liqi_latest_release(token)
-    if req.headers.get("X-RateLimit-Remaining") == "0":
-        logger.error("""\
-github api额度用完，无法更新liqi文件！请尝试以下方法：\n
-1. 在 ./config/settings.yaml 中填入你的Github Token后重试\n
-2. 在 https://github.com/Avenshy/AutoLiqi/releases/latest 手动下载 max_data.json 和 liqi.desc ，放入 ./proto 中，覆盖同名文件，并将 ./config/settings.yaml 中的 liqi_version 字段改为最新版本号\n
-3. 使用或更换代理\n
-4. 等待1个小时后再试""")
-        return liqi_version
-    
-    liqi = req.json()
-    new_version = liqi["tag_name"]
+def _atomic_write(path: Path, blob: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(handle, "wb") as file:
+            file.write(blob)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary_name, path)
+    finally:
+        if os.path.exists(temporary_name):
+            os.unlink(temporary_name)
 
-    if liqi_version == new_version :
-        logger.success(f"liqi文件无需更新，当前版本：{new_version}")
-    else:
-        blobs = _download_liqi_assets(liqi, token)
-        for name in LIQI_FILES:
-            with open(os.path.join(LIQI_FILES[name], name), "wb") as f:
-                f.write(blobs[name])
-        _generate_liqi_json()
-        logger.success(f"liqi文件更新成功：{new_version}")
-    
-    req = _download_max_latest_release(token)
-    if req.headers.get("X-RateLimit-Remaining") != "0":
-        max = req.json()
-        new_max_version = max["tag_name"]
+
+def _install_assets(blobs: dict[str, bytes]) -> None:
+    _validate_max_data(blobs["max_data.yaml"])
+    rpc_map = _rpc_map_from_descriptor(blobs["liqi.desc"])
+    rpc_blob = json.dumps(rpc_map, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+    _atomic_write(LIQI_FILES["max_data.yaml"], blobs["max_data.yaml"])
+    _atomic_write(LIQI_FILES["liqi.desc"], blobs["liqi.desc"])
+    _atomic_write(ROOT / "proto" / "liqi.json", rpc_blob)
+
+
+def update(max_version: str, liqi_version: str, token: str) -> str:
+    try:
+        release_response = _latest_release(DATA_REPOSITORY, token)
+        release = release_response.json()
+        new_version = release["tag_name"]
+
+        if liqi_version == new_version and _installed_assets_match_release(release):
+            logger.success(f"协议与资源数据无需更新，当前版本：{new_version}")
+        else:
+            if liqi_version == new_version:
+                logger.warning("本地数据校验失败，正在从官方 Release 重新安装")
+            _install_assets(_download_assets(release, token))
+            logger.success(f"协议与资源数据更新成功：{new_version}")
+    except Exception as error:
+        logger.error(
+            "自动更新协议数据失败：{}。可从 https://github.com/{}/releases/latest "
+            "手动下载 liqi.desc 与 max_data.yaml。",
+            error,
+            DATA_REPOSITORY,
+        )
+        new_version = liqi_version
+
+    try:
+        max_release = _latest_release(MAX_REPOSITORY, token).json()
+        new_max_version = max_release["tag_name"]
         if max_version == new_max_version:
             logger.success(f"雀魂MAX无需更新，当前版本：{new_max_version}")
         else:
-            logger.warning(f"雀魂MAX有新版本：{new_max_version}，请前往 {max['html_url']} 下载更新！")
-        
+            logger.warning(
+                "上游雀魂MAX有新版本：{}，发布页：{}",
+                new_max_version,
+                max_release["html_url"],
+            )
+    except Exception as error:
+        logger.debug(f"检查雀魂MAX版本失败：{error}")
+
     return new_version

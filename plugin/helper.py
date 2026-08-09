@@ -2,8 +2,8 @@ from ruamel.yaml import YAML
 from loguru import logger
 from base64 import b64decode
 import requests
-from google.protobuf.json_format import MessageToDict
 from proto import liqi_pb2 as pb
+from protobuf_compat import message_to_dict
 
 
 class helper:
@@ -81,8 +81,7 @@ config:
                         b64 = b64decode(item['data'])
                         action_proto_obj = getattr(
                             pb, item['name']).FromString(b64)
-                        action_dict_obj = MessageToDict(
-                            action_proto_obj, preserving_proto_field_name=True, including_default_value_fields=True)
+                        action_dict_obj = message_to_dict(action_proto_obj)
                         if item['name'] == 'ActionNewRound':
                             # 这里也是假md5，理由同上
                             action_dict_obj['md5'] = action_dict_obj['sha256'][:32]

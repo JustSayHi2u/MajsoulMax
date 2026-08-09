@@ -1,30 +1,117 @@
+import json
 import liqi_new
 import random
+from collections.abc import Mapping
 from ruamel.yaml import YAML
 from loguru import logger
 from struct import unpack
 from proto import liqi_pb2, basic_pb2
 from google.protobuf import json_format
+from protobuf_compat import message_to_dict
 
 
 
 class mod:
+    # 这些 RPC 可能引用客户端注入的未拥有角色、皮肤、装扮或物品。
+    # 安全预览将它们仅在本地完成，绝不转发给服务器。
+    LOCAL_ONLY_REQUESTS = frozenset({
+        '.lq.Lobby.changeAvatar',
+        '.lq.Lobby.changeCharacterSkin',
+        '.lq.Lobby.changeCharacterView',
+        '.lq.Lobby.changeCommonView',
+        '.lq.Lobby.changeMainCharacter',
+        '.lq.Lobby.addFinishedEnding',
+        '.lq.Lobby.updateCharacterSort',
+        '.lq.Lobby.useTitle',
+        '.lq.Lobby.setLoadingImage',
+        '.lq.Lobby.saveCommonViews',
+        '.lq.Lobby.useCommonView',
+        '.lq.Lobby.setHiddenCharacter',
+        '.lq.Lobby.receiveCharacterRewards',
+        '.lq.Lobby.receiveEndingReward',
+        '.lq.Lobby.setRandomCharacter',
+        '.lq.Lobby.sendGiftToCharacter',
+        '.lq.Lobby.upgradeCharacter',
+        '.lq.Lobby.useBagItem',
+        '.lq.Lobby.sellItem',
+        '.lq.Lobby.openManualItem',
+        '.lq.Lobby.openPreChestItem',
+        '.lq.Lobby.openRandomRewardItem',
+        '.lq.Lobby.openAllRewardItem',
+        '.lq.Lobby.composeShard',
+        '.lq.Lobby.mmoActivityDebugSetTeamCandidate',
+        '.lq.Lobby.mmoActivitySetCharacter',
+        '.lq.Lobby.mmoActivitySetTeamMember',
+        '.lq.Lobby.sendActivityGiftToFriend',
+        '.lq.Lobby.storyActivityReceiveAllFinishReward',
+        '.lq.Lobby.storyActivityReceiveEndingReward',
+        '.lq.Lobby.storyActivityReceiveFinishReward',
+        '.lq.Lobby.storyActivityUnlock',
+        '.lq.Lobby.storyActivityUnlockEnding',
+        '.lq.Lobby.storyActivityUnlockEndingAndReceive',
+        '.lq.Lobby.unlockActivitySpotEnding',
+    })
+    OUTBOUND_GUARD_FIELDS = frozenset({
+        'avatar',
+        'avatar_id',
+        'character',
+        'character_id',
+        'chara_list',
+        'charid',
+        'ending_id',
+        'images',
+        'item_id',
+        'item_id_list',
+        'loading_image',
+        'pool',
+        'skin',
+        'skin_id',
+        'story_id',
+        'title',
+        'view',
+        'views',
+    })
+    PREVIEW_SKIP_NOTIFICATIONS = {
+        '.lq.NotifyRoomPlayerUpdate',
+        '.lq.NotifyGameFinishRewardV2',
+        '.lq.NotifyCustomContestSystemMsg',
+        '.lq.NotifyAnnouncementUpdate',
+    }
+    PREVIEW_SKIP_RESPONSES = {
+        '.lq.Lobby.createRoom',
+        '.lq.Lobby.fetchRoom',
+        '.lq.Lobby.fetchAnnouncement',
+        '.lq.Lobby.fetchGameRecord',
+    }
+
     def __init__(self,version):
         self.version = version
         self.safe = {}
+        self.contract = ''
         self.yaml = YAML()
         self.max_data = {}
         self.LoadSettings()
+        self.AssertOutboundGuards(liqi_new.LiqiProto().rpc_map)
         logger.success('已载入mod')
 
     def LoadSettings(self):
         self.settings = self.yaml.load('''\
 # 需要自定义的配置主要集中在这里，大多数无需修改，在游戏内设置即可更新
 config:
+  preview_only: true # 安全预览：本地换装可进牌桌，不写服务器/牌谱
   character: 200001  # 当前看板娘
   characters: {}  # 各角色使用的皮肤
-  nickname: '' # 自定义你的名字
+  nickname: '' # 旧版昵称字段；安全预览强制留空
+  local_display: # 只修改服务器到本机的显示，绝不写回服务器
+    nickname: '' # 留空显示真实昵称
+    rank_4p: # 四麻段位；id=0 保留真实段位，例如雀豪三星为 10403
+      id: 0
+      score: 0
+    rank_3p: # 三麻段位；id=0 保留真实段位，例如雀豪三星为 20403
+      id: 0
+      score: 0
   star_chars: [] # 星标角色
+  hidden_characters: [] # 隐藏角色（仅保存在本机）
   bianjietishi: false # 强制启用便捷提示，用于部分场没有宝牌指示、和牌指示等
   title: 0  # 当前使用的称号
   loading_image: [] # 加载CG
@@ -41,9 +128,9 @@ config:
     8: []
     9: []
   views_index: 0 # 正在使用的装扮页
-  show_server: true # 显示其他玩家所在服务器
+  show_server: false # 显示其他玩家所在服务器
   verified: 0 # 标识设置，0为无标识，1为主播标识，2为Pro标识，显示在名字后面
-  anti_replace_nickname: true # 禁止将外服玩家设为默认名称，特殊时期必备
+  anti_replace_nickname: false # 禁止将外服玩家设为默认名称，特殊时期必备
   random_character: # 对局随机角色皮肤
     enabled: false
     pool: []
@@ -61,8 +148,154 @@ config:
         except:
             logger.warning(
                 '未检测到mod配置文件，已生成默认配置，如需自定义mod配置请手动修改 ./config/settings.mod.yaml')
+        self.ApplyPreviewSafety()
         self.load_max_data()
         self.SaveSettings()
+
+    def ApplyPreviewSafety(self):
+        config = self.settings['config']
+        if not config.get('preview_only', True):
+            logger.warning('modern 分支已强制恢复安全预览，拒绝服务器伪写模式')
+
+        config['preview_only'] = True
+        config['emoji'] = False
+        config['nickname'] = ''
+        config['verified'] = 0
+        config['bianjietishi'] = False
+        config['show_server'] = False
+        config['anti_replace_nickname'] = False
+        config['safe_mode'] = False
+        config['random_character'] = {'enabled': False, 'pool': []}
+        self._normalize_local_display(config)
+        logger.success('已启用安全预览：牌桌外观仅本地生效，禁止写服务器/牌谱')
+
+    @staticmethod
+    def _normalize_local_display(config):
+        """校验纯本地身份显示配置，非法值回退为不修改。"""
+        display = config.get('local_display')
+        if not isinstance(display, Mapping):
+            display = {}
+
+        nickname = display.get('nickname', '')
+        if not isinstance(nickname, str):
+            nickname = ''
+
+        normalized = {'nickname': nickname}
+        for key, prefix in (('rank_4p', 1), ('rank_3p', 2)):
+            rank = display.get(key)
+            if not isinstance(rank, Mapping):
+                rank = {}
+            rank_id = rank.get('id', 0)
+            score = rank.get('score', 0)
+            if (
+                isinstance(rank_id, bool)
+                or not isinstance(rank_id, int)
+                or (rank_id != 0 and rank_id // 10000 != prefix)
+            ):
+                rank_id = 0
+            if (
+                isinstance(score, bool)
+                or not isinstance(score, int)
+                or not 0 <= score < 1 << 32
+            ):
+                score = 0
+            normalized[key] = {'id': rank_id, 'score': score}
+        config['local_display'] = normalized
+
+    def ApplyLocalDisplay(self, record):
+        """只改已收到的本地 protobuf 对象；调用方负责限定为本人。"""
+        if not self.preview_only:
+            return
+        display = self.settings['config']['local_display']
+        fields = record.DESCRIPTOR.fields_by_name
+        if display['nickname'] and 'nickname' in fields:
+            record.nickname = display['nickname']
+        for config_key, field_name in (
+            ('rank_4p', 'level'),
+            ('rank_3p', 'level3'),
+        ):
+            rank = display[config_key]
+            if rank['id'] and field_name in fields:
+                level = getattr(record, field_name)
+                level.id = rank['id']
+                level.score = rank['score']
+
+    @property
+    def preview_only(self):
+        return bool(self.settings['config'].get('preview_only', True))
+
+    @staticmethod
+    def request_identity(message):
+        """只读取出站 RPC 的消息 ID 和方法名，不更改 parser 状态。"""
+        if not message.from_client or len(message.content) < 4:
+            return None
+        if message.content[0] != liqi_new.MsgType.Req.value:
+            return None
+        message_id = unpack('<H', message.content[1:3])[0]
+        envelope = basic_pb2.BaseMessage()
+        envelope.ParseFromString(message.content[3:])
+        if not envelope.method_name:
+            return None
+        return message_id, envelope.method_name
+
+    @staticmethod
+    def _is_extra_emoji(envelope):
+        request = liqi_pb2.ReqBroadcastInGame()
+        request.ParseFromString(envelope.data)
+        try:
+            payload = json.loads(request.content)
+            emoji_id = int(payload.get('emo', -1))
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return False
+        return emoji_id > 9
+
+    def protected_request_identity(self, message):
+        """返回必须在本地失败关闭的出站 RPC，其他消息返回 None。"""
+        if not self.preview_only:
+            return None
+        identity = self.request_identity(message)
+        if identity is None:
+            return None
+        if identity[1] in self.LOCAL_ONLY_REQUESTS:
+            return identity
+        if identity[1] != '.lq.FastTest.broadcastInGame':
+            return None
+        envelope = basic_pb2.BaseMessage()
+        envelope.ParseFromString(message.content[3:])
+        return identity if self._is_extra_emoji(envelope) else None
+
+    @classmethod
+    def _descriptor_has_guarded_field(cls, descriptor, seen=None):
+        seen = set() if seen is None else seen
+        if descriptor.full_name in seen:
+            return False
+        seen = seen | {descriptor.full_name}
+        for field in descriptor.fields:
+            if field.name in cls.OUTBOUND_GUARD_FIELDS:
+                return True
+            if (
+                field.message_type is not None
+                and cls._descriptor_has_guarded_field(field.message_type, seen)
+            ):
+                return True
+        return False
+
+    @classmethod
+    def AssertOutboundGuards(cls, rpc_map):
+        """协议自动更新后，对新增高风险字段采用启动期失败关闭。"""
+        unguarded = []
+        for method_name, message_types in rpc_map.items():
+            request_type = liqi_pb2.message_class(message_types['req'])
+            if (
+                cls._descriptor_has_guarded_field(request_type.DESCRIPTOR)
+                and method_name not in cls.LOCAL_ONLY_REQUESTS
+            ):
+                unguarded.append(method_name)
+        if unguarded:
+            raise RuntimeError(
+                '新协议含未审计的资产/外观出站 RPC: '
+                + ', '.join(sorted(unguarded))
+            )
 
     def SaveSettings(self):
         with open('./config/settings.mod.yaml', 'w', encoding='utf-8') as f:
@@ -72,6 +305,14 @@ config:
         with open('./config/max_data.yaml', 'r', encoding='utf-8') as f:
             yaml = YAML()
             self.max_data = yaml.load(f)
+
+    def local_response(self, method_name, msg_id, liqi_proto):
+        method = liqi_proto.rpc_map.get(method_name)
+        if method is None:
+            raise KeyError(f'unknown Liqi RPC method: {method_name}')
+        response = liqi_pb2.message_class(method['resp'])()
+        envelope = basic_pb2.BaseMessage(data=response.SerializeToString())
+        return b'\x03' + msg_id.to_bytes(2, 'little') + envelope.SerializeToString()
 
     def main(self, message, liqi_proto):
         modify = False
@@ -88,6 +329,11 @@ config:
             # Notify没有msg_id
             msg_block.ParseFromString(buf[1:])
             method_name = msg_block.method_name
+            if (
+                self.settings['config']['preview_only']
+                and method_name in self.PREVIEW_SKIP_NOTIFICATIONS
+            ):
+                return modify, drop, msg, inject, inject_msg
             match method_name:
                 case '.lq.NotifyAccountUpdate':
                     data = liqi_pb2.NotifyAccountUpdate()
@@ -142,7 +388,7 @@ config:
                     modify = True
                     data = liqi_pb2.NotifyAnnouncementUpdate()
                     data.ParseFromString(msg_block.data)
-                    
+
         else:
             msg_id = unpack('<H', buf[1:3])[0]
             msg_block.ParseFromString(buf[3:])
@@ -155,6 +401,15 @@ config:
                 method_name = msg_block.method_name
                 # 根据method_name判断是否需要修改
                 match method_name:
+                    case '.lq.Lobby.changeAvatar':  # 修改对外显示头像，仅本地保存
+                        fake = True
+                        data = liqi_pb2.ReqChangeAvatar()
+                        data.ParseFromString(msg_block.data)
+                        for character_id, skin_id in self.settings['config']['characters'].items():
+                            if skin_id == data.avatar_id:
+                                self.settings['config']['character'] = character_id
+                                break
+                        self.SaveSettings()
                     case '.lq.Lobby.changeMainCharacter':  # 修改看板娘
                         fake = True
                         data = liqi_pb2.ReqChangeMainCharacter()
@@ -186,13 +441,19 @@ config:
                         basic.data = update_data.SerializeToString()
                         inject_msg = b'\x01' + basic.SerializeToString()
                     case '.lq.Lobby.addFinishedEnding':  # 角色传记
-                        drop = True
+                        fake = True
                     case '.lq.Lobby.updateCharacterSort':  # 角色星标
                         fake = True
                         data = liqi_pb2.ReqUpdateCharacterSort()
                         data.ParseFromString(msg_block.data)
                         # 保存星标角色
                         self.settings['config']['star_chars'] = list(data.sort)
+                        self.SaveSettings()
+                    case '.lq.Lobby.setHiddenCharacter':  # 隐藏角色
+                        fake = True
+                        data = liqi_pb2.ReqSetHiddenCharacter()
+                        data.ParseFromString(msg_block.data)
+                        self.settings['config']['hidden_characters'] = list(data.chara_list)
                         self.SaveSettings()
                     case '.lq.Lobby.useTitle':  # 使用称号
                         fake = True
@@ -219,18 +480,39 @@ config:
                             elif view.type == 1 and view.item_id != 0:
                                 view.ClearField('item_id')
 
-                        views = json_format.MessageToDict(
-                            data, including_default_value_fields=True, preserving_proto_field_name=True)
+                        views = message_to_dict(data)
                         self.settings['config']['views'][views['save_index']
                                                          ] = views['views']
                         if views['is_use'] == 1:
                             self.settings['config']['views_index'] = views['save_index']
                         self.SaveSettings()
                     case '.lq.Lobby.useCommonView':  # 修改装扮页
+                        fake = True
                         data = liqi_pb2.ReqUseCommonView()
                         data.ParseFromString(msg_block.data)
                         self.settings['config']['views_index'] = data.index
                         self.SaveSettings()
+                    case '.lq.Lobby.changeCommonView':  # 旧客户端单槽位装扮
+                        fake = True
+                        data = liqi_pb2.ReqChangeCommonView()
+                        data.ParseFromString(msg_block.data)
+                        index = self.settings['config']['views_index']
+                        views = [
+                            view for view in self.settings['config']['views'][index]
+                            if view['slot'] != data.slot
+                        ]
+                        if data.value:
+                            views.append({
+                                'slot': data.slot,
+                                'item_id': data.value,
+                                'type': 0,
+                                'item_id_list': [],
+                            })
+                        self.settings['config']['views'][index] = views
+                        self.SaveSettings()
+                    case '.lq.Lobby.changeCharacterView':
+                        # 该请求会引用本地注入的角色装扮；预览模式下禁止上传。
+                        fake = True
                     case '.lq.Lobby.loginBeat':
                         data = liqi_pb2.ReqLoginBeat()
                         data.ParseFromString(msg_block.data)
@@ -242,26 +524,69 @@ config:
                             fake = True
                     case '.lq.Lobby.receiveCharacterRewards':
                         fake = True
+                    case '.lq.Lobby.receiveEndingReward':
+                        fake = True
                     case '.lq.Lobby.setRandomCharacter':
                         fake = True
                         data = liqi_pb2.ReqRandomCharacter()
                         data.ParseFromString(msg_block.data)
                         self.settings['config']['random_character']['enabled'] = data.enabled
-                        self.settings['config']['random_character']['pool'] = json_format.MessageToDict(data, including_default_value_fields=True, preserving_proto_field_name=True)['pool']
+                        self.settings['config']['random_character']['pool'] = message_to_dict(data)['pool']
                         self.SaveSettings()
+                    case method if method in {
+                        '.lq.Lobby.sendGiftToCharacter',
+                        '.lq.Lobby.upgradeCharacter',
+                        '.lq.Lobby.useBagItem',
+                        '.lq.Lobby.sellItem',
+                        '.lq.Lobby.openManualItem',
+                        '.lq.Lobby.openPreChestItem',
+                        '.lq.Lobby.openRandomRewardItem',
+                        '.lq.Lobby.openAllRewardItem',
+                        '.lq.Lobby.composeShard',
+                        '.lq.Lobby.mmoActivityDebugSetTeamCandidate',
+                        '.lq.Lobby.mmoActivitySetCharacter',
+                        '.lq.Lobby.mmoActivitySetTeamMember',
+                        '.lq.Lobby.sendActivityGiftToFriend',
+                        '.lq.Lobby.storyActivityReceiveAllFinishReward',
+                        '.lq.Lobby.storyActivityReceiveEndingReward',
+                        '.lq.Lobby.storyActivityReceiveFinishReward',
+                        '.lq.Lobby.storyActivityUnlock',
+                        '.lq.Lobby.storyActivityUnlockEnding',
+                        '.lq.Lobby.storyActivityUnlockEndingAndReceive',
+                        '.lq.Lobby.unlockActivitySpotEnding',
+                    }:
+                        # 客户端角色/背包包含本地注入项，禁止与服务器资产发生混用。
+                        fake = True
+                    case '.lq.FastTest.broadcastInGame':
+                        if self._is_extra_emoji(msg_block):
+                            fake = True
+                            logger.warning('已拦截额外对局表情（emo > 9）')
 
 
                 if fake:
-                    modify = True
-                    data = liqi_pb2.ReqLoginBeat()
-                    data.contract = self.contract
-                    msg_block.method_name = '.lq.Lobby.loginBeat'
+                    # modern 分支不再保留上游“伪装成 loginBeat 发送”的
+                    # 兼容路径；所有本地功能在任何配置下都失败关闭。
+                    drop = True
+                    modify = False
+                    local_messages = [
+                        self.local_response(method_name, msg_id, liqi_proto)
+                    ]
+                    if inject_msg:
+                        local_messages.append(inject_msg)
+                    inject = True
+                    inject_msg = local_messages
+                    logger.success('已本地处理，未发送服务器：{}', method_name)
             elif msg_type == liqi_new.MsgType.Res:
                 # Res类型必定是客户端收到的消息
                 assert (not from_client)
                 assert (len(msg_block.method_name) == 0)
                 assert (msg_id in liqi_proto.res_type)
                 method_name, liqi_pb2_res = liqi_proto.res_type[msg_id]
+                if (
+                    self.settings['config']['preview_only']
+                    and method_name in self.PREVIEW_SKIP_RESPONSES
+                ):
+                    return modify, drop, msg, inject, inject_msg
                 # 根据method_name判断是否需要修改
                 match method_name:
                     case '.lq.Lobby.fetchCharacterInfo':  # 获取角色和皮肤信息
@@ -297,6 +622,8 @@ config:
                         data.character_sort.extend(
                             self.settings['config']['star_chars'])
                         data.ClearField('hidden_characters')
+                        data.hidden_characters.extend(
+                            self.settings['config']['hidden_characters'])
                         data.ClearField('finished_endings')
                         data.ClearField('rewarded_endings')
                         data.finished_endings.extend(
@@ -330,6 +657,7 @@ config:
                         data.account.loading_image.extend(
                             self.settings['config']['loading_image'])
                         data.account.verified = self.settings['config']['verified']
+                        self.ApplyLocalDisplay(data.account)
                     case '.lq.Lobby.createRoom':  # 友人房 创建房间
                         modify = True
                         data = liqi_pb2.ResCreateRoom()
@@ -356,12 +684,15 @@ config:
                                     view_slot = p.character.views.add()
                                     json_format.ParseDict(view, view_slot)
                                 p.verified = self.settings['config']['verified']
+                                self.ApplyLocalDisplay(p)
                             if self.settings['config']['show_server']:
                                 p.nickname =self.get_zone_id(p.account_id)+p.nickname
                     case '.lq.FastTest.authGame':  # 进入麻将桌
                         modify = True
                         data = liqi_pb2.ResAuthGame()
                         data.ParseFromString(msg_block.data)
+                        preview_only = self.settings['config']['preview_only']
+                        local_account_id = self.safe.get('account_id')
                         if self.settings['config']['bianjietishi']:
                             data.game_config.mode.detail_rule.bianjietishi = True
                             if data.game_config.meta.mode_id == 15 :
@@ -372,13 +703,17 @@ config:
                                 data.game_config.meta.mode_id =23
                             elif data.game_config.meta.mode_id == 26:
                                 data.game_config.meta.mode_id =24
-                    
+
                         for p in data.players:
-                            p.character.level = 5
-                            p.character.is_upgraded = True
-                            p.character.rewarded_level.extend([1, 2, 3, 4, 5])
-                            p.character.exp = 0
-                            if p.account_id == self.safe['account_id']:
+                            # 安全预览只改客户端收到的本人外观。
+                            # 其他玩家、出牌、结算和服务器状态保持原样。
+                            if not preview_only or p.account_id == local_account_id:
+                                p.character.level = 5
+                                p.character.is_upgraded = True
+                                p.character.ClearField('rewarded_level')
+                                p.character.rewarded_level.extend([1, 2, 3, 4, 5])
+                                p.character.exp = 0
+                            if p.account_id == local_account_id:
                                 if self.settings['config']['random_character']['enabled'] and self.settings['config']['random_character']['pool']!=[]: # 处理随机角色
                                     item = random.choice(self.settings['config']['random_character']['pool'])
                                     p.character.charid = item['character_id']
@@ -404,22 +739,25 @@ config:
                                     if view['slot'] == 5:
                                         p.avatar_frame = view['item_id']
                                 p.verified = self.settings['config']['verified']
+                                self.ApplyLocalDisplay(p)
 
-                            if self.settings['config']['show_server']:
+                            if not preview_only and self.settings['config']['show_server']:
                                 p.nickname =self.get_zone_id(p.account_id)+p.nickname
-                            if self.settings['config']['safe_mode']:
+                            if not preview_only and self.settings['config']['safe_mode']:
                                 p.character.charid=200001
                                 p.character.skin=400101
                                 p.avatar_id= 400101
-                        for p in data.robots:
-                            p.character.level = 5
-                            p.character.is_upgraded = True
-                            p.character.rewarded_level.extend([1, 2, 3, 4, 5])
-                            p.character.exp = 0
-                            if self.settings['config']['safe_mode']:
-                                p.character.charid=200001
-                                p.character.skin=400101
-                                p.avatar_id= 400101
+                        if not preview_only:
+                            for p in data.robots:
+                                p.character.level = 5
+                                p.character.is_upgraded = True
+                                p.character.ClearField('rewarded_level')
+                                p.character.rewarded_level.extend([1, 2, 3, 4, 5])
+                                p.character.exp = 0
+                                if self.settings['config']['safe_mode']:
+                                    p.character.charid=200001
+                                    p.character.skin=400101
+                                    p.avatar_id= 400101
                     case '.lq.Lobby.fetchAccountInfo':  # 个人信息页和游戏结束
                         data = liqi_pb2.ResAccountInfo()
                         data.ParseFromString(msg_block.data)
@@ -437,6 +775,7 @@ config:
                             data.account.loading_image.extend(
                                 self.settings['config']['loading_image'])
                             data.account.verified = self.settings['config']['verified']
+                            self.ApplyLocalDisplay(data.account)
                         # if self.settings['config']['show_server']:
                         #     match self.get_zone_id(data.account.account_id):
                         #         case 0:
@@ -535,7 +874,7 @@ config:
                         modify = True
                         data = liqi_pb2.ResFetchInfo()
                         data.ParseFromString(msg_block.data)
-                        
+
                         # 处理角色和皮肤
                         self.safe['main_character_id'] = data.character_info.main_character_id
                         self.safe['characters'] = data.character_info.characters
@@ -564,6 +903,8 @@ config:
                         data.character_info.character_sort.extend(
                             self.settings['config']['star_chars'])
                         data.character_info.ClearField('hidden_characters')
+                        data.character_info.hidden_characters.extend(
+                            self.settings['config']['hidden_characters'])
                         data.character_info.ClearField('finished_endings')
                         data.character_info.ClearField('rewarded_endings')
                         data.character_info.finished_endings.extend(
@@ -642,7 +983,7 @@ config:
                                     account.avatar_id = account.character.skin = item['skin_id']
                                 else:
                                     account.character.charid = self.settings['config']['character']
-                                    account.avatar_id = p.character.skin = self.settings['config']['characters'][self.settings['config']['character']]
+                                    account.avatar_id = account.character.skin = self.settings['config']['characters'][self.settings['config']['character']]
 
                                 if self.settings['config']['emoji']:
                                     account.character.extra_emoji.extend(
@@ -673,7 +1014,7 @@ config:
 账号id: {account.account_id}   加好友id: {self.encode_account_id2(account.account_id)}\n\
 主视角牌谱链接: {uuid}_a{self.encode_account_id(account.account_id)}\n\
 主视角牌谱链接（匿名）: {self.encodePaipuUUID(uuid)}_a{self.encode_account_id(account.account_id)}_2\n\n'
-                            
+
                         result+='注意：只有在同一服务器才能添加好友！'
                         logger.success(result)
 
@@ -722,13 +1063,13 @@ config:
                     result += chr(temp + code0)
                 else:
                     result +=  chr(temp + codeA - 10)
-                
+
             else:
                 result += char
         return result
     def encode_account_id(self,id:int) :
             return int((7 * id + 1117113 ^ 86216345) + 1358437)
-        
+
     def encode_account_id2(self,p:int):
         p = 6139246 ^ p
         H = 67108863
@@ -737,6 +1078,6 @@ config:
         for i in range(5):
             Z = (511 & Z) << 17 | Z >> 9
         return int(Z + S + 1e7)
-    
+
 if __name__ == '__main__':
     mod.mod()

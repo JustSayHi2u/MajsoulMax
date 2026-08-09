@@ -1,5 +1,8 @@
 # 雀魂 MAX
 
+> macOS 用户：本分支新增了 Python 3.12 / mitmproxy 12 / protobuf 7 兼容、
+> 最新协议数据和专用 Chrome 启动器。请先看 [README-macOS.md](README-macOS.md)。
+
 雀魂解锁全角色、皮肤、装扮等，基于 [mitmproxy](https://github.com/mitmproxy/mitmproxy) 的中间人攻击方式，支持网页版和客户端 / Steam 端。
 
 同时支持将雀魂的牌局发到 [日本麻将助手 mahjong-helper](https://github.com/EndlessCheng/mahjong-helper)，不支持牌谱分析。
@@ -346,7 +349,11 @@ liqi:
 config:
   character: 200001  # 当前看板娘
   characters: {}  # 各角色使用的皮肤
-  nickname: '' # 自定义你的名字
+  nickname: '' # 旧版昵称字段；modern 安全预览强制留空
+  local_display: # 只修改本机收到的本人资料
+    nickname: '' # 留空保留真实昵称
+    rank_4p: {id: 0, score: 0} # 四麻；雀豪三星示例 id=10403
+    rank_3p: {id: 0, score: 0} # 三麻；雀豪三星示例 id=20403
   star_chars: [] # 星标角色
   bianjietishi: false # 强制启用便捷提示，用于部分场没有宝牌指示、和牌指示等
   title: 0  # 当前使用的称号
@@ -471,16 +478,21 @@ MajsoulMax
 
 ## 🤔Q&A
 
-1. 为什么要自动更新 liqi 和 lqc.lqbin？更新失败有什么影响？
+1. 现在怎样更新协议、角色和皮肤数据？
 
-    - liqi:
-        - 共有 3 个文件，包括 `liqi.json` 和根据其生成的 `liqi.proto` 和 `liqi.pb2.py`，用于解析雀魂 protobuf 消息
-        - 如果更新失败，会导致部分消息无法解析（如更新后新活动的消息）
-    - lqc.lqbin:
-        - 用于获取全部角色、装扮、物品等游戏资源
-        - 如果更新失败，会导致无法获取部分资源（如更新后的新角色、物品等）
-    - 一般情况下，只有在游戏更新后才需要更新这些文件。
-    - 如果自动更新失败，可以在 [AutoLiqi > Releases](https://github.com/Avenshy/AutoLiqi/releases/latest) 下载，并手动替换 `./proto` 文件夹下的同名文件
+    - `AutoLiqi` 是旧版网页客户端的 `code.js` / `liqi.json` / `lqc.lqbin`
+      提取器。雀魂改用 Unity WebGL 后该仓库已归档，不再是本项目的
+      更新来源。
+    - 当前数据来源是 [MajsoulData > Releases](https://github.com/Avenshy/MajsoulData/releases/latest)：
+        - `liqi.desc` 是用于解析 WebSocket protobuf 消息的协议描述符；
+        - `max_data.yaml` 是从 Unity AssetBundle / Lua 表中提取的角色、皮肤、
+          称号、道具、插图和表情 ID 清单。
+    - 图片、Spine、语音等素材本体不在这两个 Release 文件里。mod 向客户端
+      注入相应 ID 后，客户端仍会从雀魂官方 CDN 按需下载 AssetBundle。
+    - 正常联网启动时会自动检查 MajsoulData 最新 Release，校验 SHA-256 和
+      文件结构后再原子替换。更新后需要重启 MajsoulMax。
+    - 如果自动更新失败，可手动把 Release 中的 `liqi.desc` 放到
+      `./proto/liqi.desc`，把 `max_data.yaml` 放到 `./config/max_data.yaml`，然后重启。
 
 2. 如何同时启用代理？
     - 推荐使用支持规则和覆写的代理软件（如 `Clash` / `Surge` / `Clash Verge`），参考上文 “代理与分流” 添加本地节点，再把雀魂规则指向该节点。
