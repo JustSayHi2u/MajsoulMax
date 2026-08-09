@@ -134,6 +134,17 @@ SHA-256 校验、protobuf 描述符解析和配置字段校验，再以原子方
 官方更新后如果 MajsoulData 尚未发布匹配快照，严格新鲜度检查会停止 mod；等其
 自动任务生成新 Release 后，再次启动即可下载新角色/皮肤清单和新版协议。实际图片、
 Spine 与音频仍由新版游戏客户端从官方 CDN 获取，不需要放进本仓库。
+
+如果上游停止维护，可 Fork `MajsoulData` 并保留其定时工作流；我们的更新器没有锁死
+上游账号，可切换到自维护 Fork：
+
+```zsh
+MAJSOULMAX_DATA_REPOSITORY='你的GitHub用户名/MajsoulData' ./scripts/run_macos_web.sh
+```
+
+仓库名会进行格式校验；Fork 的 Release 仍必须包含经过校验的 `max_data.yaml` 与
+`liqi.desc`。本机相邻的 `MajsoulData` 已可独立读取官方 AssetBundle、解密 Lua、
+重建表和协议，GitHub Actions 则负责安装 `protoc`、运行测试并发布 Release。
 需要离线启动时：
 
 ```zsh

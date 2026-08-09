@@ -13,7 +13,7 @@ from ruamel.yaml import YAML
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA_REPOSITORY = "Avenshy/MajsoulData"
+DEFAULT_DATA_REPOSITORY = "Avenshy/MajsoulData"
 MAX_REPOSITORY = "Avenshy/MajsoulMax"
 LIQI_FILES = {
     "max_data.yaml": ROOT / "config" / "max_data.yaml",
@@ -23,6 +23,14 @@ LIQI_FILES = {
 
 class StaleDataError(RuntimeError):
     """线上客户端与已安装的 MajsoulData 快照不一致。"""
+
+
+def _data_repository() -> str:
+    """允许自维护 Fork 接管数据 Release，不把运行时锁死在上游账号。"""
+    repository = os.getenv("MAJSOULMAX_DATA_REPOSITORY", DEFAULT_DATA_REPOSITORY).strip()
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+        raise ValueError(f"无效的 MajsoulData 仓库名: {repository!r}")
+    return repository
 
 
 def _auth_headers(token: str) -> dict[str, str]:
@@ -68,8 +76,9 @@ def _choose_url(entries: list[dict]) -> str:
 
 
 def _release_metadata(version: str, token: str) -> dict:
+    repository = _data_repository()
     metadata = _get_json(
-        f"https://raw.githubusercontent.com/{DATA_REPOSITORY}/{version}/data/meta.json",
+        f"https://raw.githubusercontent.com/{repository}/{version}/data/meta.json",
         token,
     )
     required = {
@@ -277,8 +286,9 @@ def _install_assets(blobs: dict[str, bytes]) -> None:
 
 
 def update(max_version: str, liqi_version: str, token: str) -> str:
+    data_repository = _data_repository()
     try:
-        release_response = _latest_release(DATA_REPOSITORY, token)
+        release_response = _latest_release(data_repository, token)
         release = release_response.json()
         new_version = release["tag_name"]
 
@@ -294,7 +304,7 @@ def update(max_version: str, liqi_version: str, token: str) -> str:
             "自动更新协议数据失败：{}。可从 https://github.com/{}/releases/latest "
             "手动下载 liqi.desc 与 max_data.yaml。",
             error,
-            DATA_REPOSITORY,
+            data_repository,
         )
         new_version = liqi_version
 

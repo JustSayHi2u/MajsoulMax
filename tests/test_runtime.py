@@ -89,6 +89,19 @@ class RuntimeTests(unittest.TestCase):
                 {"product_version": "4.0.46", "bundle_hash": "new"},
             )
 
+    def test_data_repository_can_switch_to_a_maintained_fork(self):
+        with mock.patch.dict(
+            "os.environ",
+            {"MAJSOULMAX_DATA_REPOSITORY": "raybourne/MajsoulData"},
+        ):
+            self.assertEqual(update._data_repository(), "raybourne/MajsoulData")
+        with mock.patch.dict(
+            "os.environ",
+            {"MAJSOULMAX_DATA_REPOSITORY": "https://invalid.example/repo"},
+        ):
+            with self.assertRaises(ValueError):
+                update._data_repository()
+
     def test_preview_mode_forces_low_risk_settings(self):
         save_settings = mock.patch.object(mod.mod, "SaveSettings")
         save_settings.start()
