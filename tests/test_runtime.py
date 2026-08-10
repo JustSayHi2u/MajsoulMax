@@ -120,18 +120,16 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(config["anti_replace_nickname"])
         self.assertFalse(config["safe_mode"])
         self.assertEqual(config["random_character"], {"enabled": False, "pool": []})
-        self.assertEqual(
-            config["local_display"],
-            {
-                "nickname": "",
-                "rank_4p": {"id": 0, "score": 0},
-                "rank_3p": {"id": 0, "score": 0},
-            },
-        )
-
+        allowed_local_display = {
+            "nickname": "本地测试名",
+            "rank_4p": {"id": 10403, "score": 2333},
+            "rank_3p": {"id": 20402, "score": 1666},
+        }
+        config["local_display"] = allowed_local_display
         config["preview_only"] = False
         plugin.ApplyPreviewSafety()
         self.assertTrue(config["preview_only"])
+        self.assertEqual(config["local_display"], allowed_local_display)
 
     def test_preview_actions_are_answered_locally_without_server_forward(self):
         save_settings = mock.patch.object(mod.mod, "SaveSettings")
@@ -302,6 +300,73 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual((account.level.id, account.level.score), (10502, 3456))
         self.assertEqual((account.level3.id, account.level3.score), (20303, 987))
 
+    def test_preview_preserves_account_info_and_finish_reward_for_settlement(self):
+        save_settings = mock.patch.object(mod.mod, "SaveSettings")
+        save_settings.start()
+        self.addCleanup(save_settings.stop)
+        plugin = mod.mod("test")
+        plugin.safe["account_id"] = 12345
+        plugin.settings["config"]["title"] = 600166
+        plugin.settings["config"]["local_display"] = {
+            "nickname": "本地测试名",
+            "rank_4p": {"id": 10601, "score": 10000},
+            "rank_3p": {"id": 20601, "score": 10000},
+        }
+
+        parser = liqi_new.LiqiProto()
+        method = ".lq.Lobby.fetchAccountInfo"
+        request_type = parser.rpc_map[method]["req"]
+        request = FlowMessage(
+            rpc_frame(
+                liqi_new.MsgType.Req,
+                78,
+                method,
+                liqi_pb2.message_class(request_type)(),
+            ),
+            from_client=True,
+        )
+        request_result = plugin.main(request, parser)
+        self.assertFalse(request_result[0])
+        self.assertFalse(request_result[1])
+        self.assertFalse(request_result[3])
+        parser.parse(request)
+
+        account_info = liqi_pb2.ResAccountInfo()
+        account_info.account.account_id = 12345
+        account_info.account.nickname = "服务器真实名"
+        account_info.account.title = 600001
+        account_info.account.level.id = 10402
+        account_info.account.level.score = 2345
+        account_info.account.level3.id = 20303
+        account_info.account.level3.score = 987
+        response_bytes = rpc_frame(
+            liqi_new.MsgType.Res,
+            78,
+            "",
+            account_info,
+        )
+        response = FlowMessage(response_bytes, from_client=False)
+        modify, drop, modified, inject, _ = plugin.main(response, parser)
+        self.assertFalse(modify)
+        self.assertFalse(drop)
+        self.assertFalse(inject)
+        self.assertEqual(modified, b"")
+        self.assertEqual(response.content, response_bytes)
+
+        finish_reward = liqi_pb2.NotifyGameFinishRewardV2()
+        finish_bytes = b"\x01" + basic_pb2.BaseMessage(
+            method_name=".lq.NotifyGameFinishRewardV2",
+            data=finish_reward.SerializeToString(),
+        ).SerializeToString()
+        finish = FlowMessage(finish_bytes, from_client=False)
+        modify, drop, modified, inject, _ = plugin.main(finish, parser)
+        self.assertFalse(modify)
+        self.assertFalse(drop)
+        self.assertFalse(inject)
+        self.assertEqual(modified, b"")
+        self.assertEqual(finish.content, finish_bytes)
+        self.assertIn(method, plugin.PREVIEW_SKIP_RESPONSES)
+
     def test_preview_auth_game_changes_only_local_players_appearance(self):
         save_settings = mock.patch.object(mod.mod, "SaveSettings")
         save_settings.start()
@@ -398,6 +463,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(other_player.character.level, 2)
         self.assertFalse(other_player.character.is_upgraded)
         self.assertNotIn(method, plugin.PREVIEW_SKIP_RESPONSES)
+        self.assertIn(".lq.Lobby.fetchAccountInfo", plugin.PREVIEW_SKIP_RESPONSES)
         self.assertIn(".lq.Lobby.fetchGameRecord", plugin.PREVIEW_SKIP_RESPONSES)
 
     def test_fetch_info_unlocks_current_character_and_skin_catalog(self):

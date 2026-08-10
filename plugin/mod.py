@@ -81,6 +81,7 @@ class mod:
         '.lq.Lobby.createRoom',
         '.lq.Lobby.fetchRoom',
         '.lq.Lobby.fetchAnnouncement',
+        '.lq.Lobby.fetchAccountInfo',
         '.lq.Lobby.fetchGameRecord',
     }
 
@@ -102,7 +103,7 @@ config:
   character: 200001  # 当前看板娘
   characters: {}  # 各角色使用的皮肤
   nickname: '' # 旧版昵称字段；安全预览强制留空
-  local_display: # 只修改服务器到本机的显示，绝不写回服务器
+  local_display: # 只修改登录/牌桌入场的本机显示；个人资料和结算保持真实
     nickname: '' # 留空显示真实昵称
     rank_4p: # 四麻段位；id=0 保留真实段位，例如雀豪三星为 10403
       id: 0
