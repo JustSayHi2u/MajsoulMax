@@ -1,8 +1,9 @@
 # 雀魂 MAX
 
-> macOS 用户：本分支新增了 Python 3.12 / mitmproxy 12 / protobuf 7 兼容、
-> 最新协议数据和专用 Chrome 启动器。日常使用请看
-> [中文使用与配置说明](GUIDE.zh-CN.md)，实现细节请看 [README-macOS.md](README-macOS.md)。
+> 本分支新增了 Python 3.12 / mitmproxy 12 / protobuf 7 兼容、最新协议数据，
+> 以及 macOS、Windows 专用 Chrome 启动器。日常使用请看
+> [中文使用与配置说明](GUIDE.zh-CN.md)；平台安装说明见
+> [macOS](README-macOS.md) / [Windows](README-Windows.md)。
 
 雀魂解锁全角色、皮肤、装扮等，基于 [mitmproxy](https://github.com/mitmproxy/mitmproxy) 的中间人攻击方式，支持网页版和客户端 / Steam 端。
 
@@ -85,8 +86,12 @@
 
 ### 文字教程
 
+> `codex/macos-modern` 维护分支请优先使用 [macOS](README-macOS.md) 或
+> [Windows](README-Windows.md) 专用启动器。下面的 `run.exe`、全局证书和 Clash 内容是
+> 上游通用/旧版运行方式；旧 Release 不包含当前分支的安全预览与最新资源校验修改。
+
 1. 启动程序
-    - 方式 1（懒人模式）：在 [Releases](https://github.com/Avenshy/MajsoulMax/releases/latest) 里下载，解压后直接运行 `run.exe`（Windows 限定）
+    - 方式 1（上游旧版）：在 [Releases](https://github.com/Avenshy/MajsoulMax/releases/latest) 里下载 `run.exe`（Windows 限定；当前维护分支不推荐）
     - 方式 2（源码运行）：在 `Python>=3.10` 环境下，打开命令行（PowerShell / 终端）
         ```shell
         # 下载源码
@@ -114,6 +119,9 @@
 在配置分流规则前，请先在系统中导入并信任 `~/.mitmproxy/` 下的 `mitmproxy-ca-cert.cer` 证书。这个证书是本地自动生成的，非常安全。否则 HTTPS 流量可能会因为证书校验失败而无法正常工作。
 
 #### Windows 用户
+
+> 当前维护分支的网页版 `run_windows_web.cmd` 使用隔离 Chrome 和 SPKI 白名单，
+> 不需要执行下面的全局证书导入。以下步骤只供旧版、Steam 或自行配置系统代理时参考。
 
 1. 开启文件资源管理器（按下 `Windows 键 + E`）
 2. 在上方地址栏输入 `%homepath%\.mitmproxy`（mitmproxy 的默认证书存储路径）然后按 Enter

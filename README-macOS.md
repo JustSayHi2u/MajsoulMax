@@ -168,17 +168,20 @@ MAJSOULMAX_OFFLINE=1 ./scripts/run_macos_web.sh
 ## 项目与跨平台
 
 这不是另一种可安装的浏览器扩展，而是在原 MajsoulMax 核心上维护的
-`codex/macos-modern` 兼容分支。主要代码位置：
+`codex/macos-modern` 兼容分支。分支名称保留了早期命名，现在也包含 Windows
+网页版启动器。主要代码位置：
 
 - `addons.py`：mitmproxy 入口、PAC 与 WebSocket 转发；
 - `plugin/mod.py`：角色/皮肤注入和本地预览安全层；
 - `plugin/update.py`：协议与官方资源版本校验；
 - `liqi_new.py` 和 `proto/`：Liqi protobuf 解析；
 - `scripts/run_macos_web.sh`：macOS 专用 Chrome 启动器。
+- `scripts/run_windows_web.ps1`：Windows 专用 Chrome 启动器。
 
-Python 核心和更新器基本跨平台，但 macOS 的 zsh、Keychain/SPKI 和 Chrome 路径逻辑
-不能原样用在 Windows。复制整个仓库后可以运行 Python 核心；要做到 Windows 上
-“解压即用”，还需要 PowerShell 启动器、Windows Chrome/证书处理及实机验证。
+Python 核心和更新器跨平台；Windows 启动器会独立创建 Python 环境、定位 Chrome、
+计算 mitmproxy CA 的 SPKI 白名单并使用相同 PAC 分流。具体见
+[Windows 使用说明](README-Windows.md)。Windows 脚本已经过静态检查和跨平台核心测试，
+仍需在真实 Windows 10/11 环境完成最终验证。
 
 ## 风险
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import json
+import os
 import platform
 import socket
 import sys
@@ -10,6 +11,27 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
+def chrome_candidates(system: str) -> list[Path]:
+    explicit = os.getenv("MAJSOULMAX_CHROME_BIN")
+    candidates = [Path(explicit).expanduser()] if explicit else []
+    if system == "Darwin":
+        chrome_app = os.getenv(
+            "MAJSOULMAX_CHROME_APP", "/Applications/Google Chrome.app"
+        )
+        candidates.append(Path(chrome_app) / "Contents/MacOS/Google Chrome")
+    elif system == "Windows":
+        for variable in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+            if root := os.getenv(variable):
+                candidates.append(
+                    Path(root) / "Google/Chrome/Application/chrome.exe"
+                )
+    return candidates
+
+
+def find_chrome(system: str) -> Path | None:
+    return next((candidate for candidate in chrome_candidates(system) if candidate.is_file()), None)
+
+
 def check(condition: bool, ok: str, error: str) -> bool:
     print(("[OK] " + ok) if condition else ("[FAIL] " + error))
     return condition
@@ -17,16 +39,22 @@ def check(condition: bool, ok: str, error: str) -> bool:
 
 def main() -> int:
     passed = True
+    system = platform.system()
     passed &= check(
         sys.version_info >= (3, 12),
         f"Python {platform.python_version()}",
         f"Python {platform.python_version()} 太旧，需要 3.12+",
     )
-    passed &= check(platform.system() == "Darwin", "macOS", f"当前系统是 {platform.system()}")
     passed &= check(
-        Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome").exists(),
-        "找到 Google Chrome",
-        "未找到 /Applications/Google Chrome.app",
+        system in {"Darwin", "Windows"},
+        "macOS" if system == "Darwin" else "Windows",
+        f"当前系统 {system} 尚无受支持的启动器",
+    )
+    chrome = find_chrome(system)
+    passed &= check(
+        chrome is not None,
+        f"找到 Google Chrome：{chrome}",
+        "未找到 Google Chrome；可用 MAJSOULMAX_CHROME_BIN 指定 chrome.exe",
     )
 
     try:

@@ -1,7 +1,7 @@
-# MajsoulMax macOS 使用与配置说明
+# MajsoulMax 使用与配置说明
 
 这份说明对应 `JustSayHi2u/MajsoulMax` 的 `codex/macos-modern` 分支。当前推荐方案是
-macOS 网页版和隔离的专用 Chrome；Steam 方案尚未实机验证。
+macOS 或 Windows 网页版和隔离的专用 Chrome；Steam 方案尚未实机验证。
 
 > 本项目通过本地中间人代理修改游戏客户端收到的数据，不是官方换肤接口。安全预览只能
 > 减少异常请求，不能保证账号不被处罚。插件环境只建议登录测试号；正式号应使用完全关闭
@@ -17,6 +17,11 @@ cd MajsoulMax
 ./scripts/setup_macos.sh
 ./scripts/run_macos_web.sh
 ```
+
+Windows 10/11 首次安装，双击 `scripts\setup_windows.cmd`；之后双击
+`scripts\run_windows_web.cmd` 启动，双击 `scripts\stop_windows.cmd` 停止。它只给专用
+Chrome 设置 PAC 和 CA 公钥白名单，不改系统代理、不导入 Windows 根证书，也不需要
+Clash。完整说明与排障见 [README-Windows.md](README-Windows.md)。
 
 这台 Mac 已经安装完成，平时直接运行：
 
@@ -186,6 +191,8 @@ config:
 - 专用 Chrome 只登录测试号；
 - 正式号只登录官方 Steam 或普通未代理浏览器；
 - 正式号登录前关闭专用 Chrome、执行 `stop_macos.sh`，并确认 `23410` 没有监听；
+- Windows 正式号登录前关闭专用 Chrome、执行 `stop_windows.cmd`，并用
+  `Get-NetTCPConnection -LocalPort 23410` 确认没有监听；
 - 不在插件环境中排位、比赛、直播、充值或进行真实背包/活动操作；
 - 不开启额外表情或旧版服务器伪写功能。
 
@@ -226,7 +233,7 @@ tail -f logs/proxy.log | grep -E 'fetchInfo|fetchCharacterInfo|modify|安全停�
 
 本地完整备份：
 
-- `雀魂插件备份/MajsoulMax-full-2026-08-09.bundle`
+- `雀魂插件备份/MajsoulMax-full-2026-08-10-windows.bundle`
 - `雀魂插件备份/MajsoulData-full-2026-08-09.bundle`
 
 从 bundle 恢复示例：

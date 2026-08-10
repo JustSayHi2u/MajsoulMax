@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)
 
 UPSTREAM_VERSION = "v2026.07.07"
-VERSION = "v2026.08.09-macos.7"
+VERSION = "v2026.08.10-modern.8"
 DEFAULT_LIQI_VERSION = "0.16.257-4.0.45"
 
 logger.remove()
@@ -26,7 +26,7 @@ logger.add(
     format="<cyan>[{time:HH:mm:ss.SSS}]</cyan> <level>{message}</level>",
 )
 logger.warning(
-    "\n雀魂MAX macOS/modern 分支 版本：{}\n"
+    "\n雀魂MAX modern 分支 版本：{}\n"
     "仅修改本机显示，但仍存在违反游戏规则和封号风险。\n"
     "上游项目：https://github.com/Avenshy/MajsoulMax\n",
     VERSION,

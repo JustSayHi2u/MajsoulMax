@@ -1,13 +1,21 @@
 import json
+import base64
+import hashlib
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
 import liqi_new
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
 from plugin import mod, update
 from proto import basic_pb2, liqi_pb2
 from protobuf_compat import message_to_dict
 from ruamel.yaml import YAML
+from scripts.cert_spki import certificate_spki_hash
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +36,54 @@ def rpc_frame(kind: liqi_new.MsgType, message_id: int, method: str, payload) -> 
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_windows_launcher_uses_scoped_pac_and_spki_without_root_import(self):
+        launcher = (ROOT / "scripts" / "run_windows_web.ps1").read_text(encoding="utf-8")
+        powershell_scripts = list((ROOT / "scripts").glob("*windows*.ps1"))
+        windows_scripts = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in powershell_scripts
+        )
+        self.assertTrue(powershell_scripts)
+        for path in powershell_scripts:
+            with self.subTest(path=path.name):
+                self.assertTrue(path.read_bytes().startswith(b"\xef\xbb\xbf"))
+        self.assertIn("--proxy-pac-url=", launcher)
+        self.assertIn("--ignore-certificate-errors-spki-list=", launcher)
+        self.assertNotIn('"--ignore-certificate-errors",', launcher)
+        self.assertNotIn("Import-Certificate", windows_scripts)
+        self.assertNotIn("ProxySettingsPerUser", windows_scripts)
+
+    def test_certificate_spki_hash_accepts_pem_and_der(self):
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "test.local")])
+        now = datetime.now(timezone.utc)
+        certificate = (
+            x509.CertificateBuilder()
+            .subject_name(name)
+            .issuer_name(name)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - timedelta(minutes=1))
+            .not_valid_after(now + timedelta(days=1))
+            .sign(key, hashes.SHA256())
+        )
+        expected = base64.b64encode(
+            hashlib.sha256(
+                key.public_key().public_bytes(
+                    serialization.Encoding.DER,
+                    serialization.PublicFormat.SubjectPublicKeyInfo,
+                )
+            ).digest()
+        ).decode("ascii")
+        self.assertEqual(
+            certificate_spki_hash(certificate.public_bytes(serialization.Encoding.PEM)),
+            expected,
+        )
+        self.assertEqual(
+            certificate_spki_hash(certificate.public_bytes(serialization.Encoding.DER)),
+            expected,
+        )
+
     def test_pac_keeps_static_assets_direct_unless_replace_is_enabled(self):
         pac = (ROOT / "config" / "majsoul-proxy.pac").read_text(encoding="utf-8")
         self.assertIn('"route-*.maj-soul.com"', pac)
