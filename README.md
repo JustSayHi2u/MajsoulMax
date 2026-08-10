@@ -1,7 +1,8 @@
 # 雀魂 MAX
 
 > macOS 用户：本分支新增了 Python 3.12 / mitmproxy 12 / protobuf 7 兼容、
-> 最新协议数据和专用 Chrome 启动器。请先看 [README-macOS.md](README-macOS.md)。
+> 最新协议数据和专用 Chrome 启动器。日常使用请看
+> [中文使用与配置说明](GUIDE.zh-CN.md)，实现细节请看 [README-macOS.md](README-macOS.md)。
 
 雀魂解锁全角色、皮肤、装扮等，基于 [mitmproxy](https://github.com/mitmproxy/mitmproxy) 的中间人攻击方式，支持网页版和客户端 / Steam 端。
 

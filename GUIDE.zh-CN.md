@@ -1,0 +1,238 @@
+# MajsoulMax macOS 使用与配置说明
+
+这份说明对应 `JustSayHi2u/MajsoulMax` 的 `codex/macos-modern` 分支。当前推荐方案是
+macOS 网页版和隔离的专用 Chrome；Steam 方案尚未实机验证。
+
+> 本项目通过本地中间人代理修改游戏客户端收到的数据，不是官方换肤接口。安全预览只能
+> 减少异常请求，不能保证账号不被处罚。插件环境只建议登录测试号；正式号应使用完全关闭
+> 插件后的官方客户端。
+
+## 一、直接启动和停止
+
+首次安装或换新电脑：
+
+```zsh
+git clone -b codex/macos-modern https://github.com/JustSayHi2u/MajsoulMax.git
+cd MajsoulMax
+./scripts/setup_macos.sh
+./scripts/run_macos_web.sh
+```
+
+这台 Mac 已经安装完成，平时直接运行：
+
+```zsh
+cd "/Users/raybourne/Documents/娱乐/MajsoulMax"
+./scripts/run_macos_web.sh
+```
+
+启动器会打开一个隔离的专用 Chrome，并让它通过 `127.0.0.1:23410` 本地代理访问
+雀魂。日常 Chrome 和系统代理不会被修改。游戏期间请保持启动器终端窗口运行。
+
+结束时先关闭专用 Chrome，再执行：
+
+```zsh
+./scripts/stop_macos.sh
+```
+
+确认代理已经完全停止：
+
+```zsh
+lsof -nP -iTCP:23410 -sTCP:LISTEN
+```
+
+最后一条没有输出才表示端口已释放。
+
+## 二、游戏更新后怎么做
+
+正常情况下仍然只需重新启动：
+
+```zsh
+./scripts/stop_macos.sh
+./scripts/run_macos_web.sh
+```
+
+启动时会依次：
+
+1. 检查 `JustSayHi2u/MajsoulData` 最新 Release；
+2. 校验并下载新的 `max_data.yaml` 和 `liqi.desc`；
+3. 对比官方 Unity `productVersion` 和 AssetBundle Hash；
+4. 一致才启动 mod，不一致则安全停止。
+
+自维护流水线每四小时检查一次官方资源：
+
+- [MajsoulData Actions](https://github.com/JustSayHi2u/MajsoulData/actions)
+- [MajsoulData Releases](https://github.com/JustSayHi2u/MajsoulData/releases)
+
+游戏刚更新、流水线尚未完成时，日志会显示“安全停止”或“线上资源已更新”。不要关闭
+`strict_freshness`，等待新 Release 发布后再启动即可。新增角色、皮肤、语音通常可以
+自动提取；如果官方大改协议、AssetBundle 或加密方式，则需要更新提取代码。
+
+GitHub 可能暂停长期没有仓库活动的定时工作流。如果发现数周没有运行记录，进入 Actions
+页面重新启用并手动执行一次 `Data Update`。
+
+## 三、配置文件一览
+
+### `config/settings.yaml`
+
+控制插件模块和自动更新。推荐保持：
+
+```yaml
+plugin_enable:
+  mod: true
+  helper: false
+  replace: false
+liqi:
+  auto_update: true
+  strict_freshness: true
+  github_token: ''
+```
+
+| 配置 | 作用 | 推荐值 |
+| --- | --- | --- |
+| `mod` | 本地角色、皮肤、装扮和语音预览 | `true` |
+| `helper` | 将牌局发送给麻将助手 | `false` |
+| `replace` | 按 URL 替换本地静态资源 | `false` |
+| `auto_update` | 启动时检查数据 Release | `true` |
+| `strict_freshness` | 数据与官方版本不一致时拒绝启动 | `true` |
+| `github_token` | GitHub API 令牌 | 保持空白 |
+
+不要手动修改 `liqi_version`。它会在资源校验和安装成功后自动更新。
+
+### `config/settings.mod.yaml`
+
+控制本地预览。`codex/macos-modern` 会在每次启动时强制恢复以下安全项：
+
+```yaml
+config:
+  preview_only: true
+  nickname: ''
+  emoji: false
+  bianjietishi: false
+  show_server: false
+  verified: 0
+  anti_replace_nickname: false
+  safe_mode: false
+  random_character:
+    enabled: false
+    pool: []
+```
+
+即使手动改成危险值，启动后也会恢复。不要从旧版 MajsoulMax 复制关闭
+`preview_only` 的配置。
+
+以下内容可以在游戏界面内选择，插件会保存到本机配置：
+
+| 配置 | 作用 |
+| --- | --- |
+| `character` | 当前看板角色 |
+| `characters` | 每个角色对应的皮肤 |
+| `title` | 本机显示称号 |
+| `loading_image` | 加载插图列表 |
+| `views` / `views_index` | 装扮页内容及当前页 |
+| `star_chars` | 本机星标角色 |
+| `hidden_characters` | 本机隐藏角色 |
+
+这些选择不会改变服务器真实持有数据。需要进行真实培养、送礼、开箱、领取活动奖励或修改
+正式账号资料时，应关闭专用 Chrome 和代理，改用官方客户端。
+
+### 纯本地昵称和段位
+
+只修改服务器响应在本机的显示，其他玩家、匹配和牌谱仍使用真实资料：
+
+```yaml
+config:
+  local_display:
+    nickname: ''
+    rank_4p:
+      id: 0
+      score: 0
+    rank_3p:
+      id: 0
+      score: 0
+```
+
+`nickname` 留空显示真实昵称，`id: 0` 保留真实段位。常用段位 ID：
+
+| 段位 | 四麻 ID | 三麻 ID |
+| --- | --- | --- |
+| 初心一～三 | `10101`～`10103` | `20101`～`20103` |
+| 雀士一～三 | `10201`～`10203` | `20201`～`20203` |
+| 雀杰一～三 | `10301`～`10303` | `20301`～`20303` |
+| 雀豪一～三 | `10401`～`10403` | `20401`～`20403` |
+| 雀圣一～三 | `10501`～`10503` | `20501`～`20503` |
+| 魂天 | `10601` | `20601` |
+
+`score` 是纯本地显示数值，不会改变真实段位积分。
+
+### 自动生成文件
+
+以下文件由更新器维护，不要手工修改：
+
+- `config/max_data.yaml`：角色、皮肤、装扮、物品和语音等官方 ID；
+- `proto/liqi.desc`：当前 Liqi protobuf 协议描述符。
+
+## 四、安全预览的边界
+
+当前分支会在本地处理角色、皮肤、称号、装扮、培养、背包和活动等可能引用伪数据的写入
+请求，不把它们发送给服务器；额外对局表情也被禁用和拦截。正常出牌、结算和房间状态包
+保持原样。
+
+这仍然不是“免检测”方案：TLS/WebSocket 由本地代理转发，客户端收到的数据也被修改，
+官方可能通过未知遥测、规则更新或延迟审核采取措施。测试号运行正常不能证明正式号安全。
+
+推荐账号隔离方式：
+
+- 专用 Chrome 只登录测试号；
+- 正式号只登录官方 Steam 或普通未代理浏览器；
+- 正式号登录前关闭专用 Chrome、执行 `stop_macos.sh`，并确认 `23410` 没有监听；
+- 不在插件环境中排位、比赛、直播、充值或进行真实背包/活动操作；
+- 不开启额外表情或旧版服务器伪写功能。
+
+## 五、自检、日志和排障
+
+离线自检不会连接游戏：
+
+```zsh
+MAJSOULMAX_OFFLINE=1 .venv/bin/python scripts/doctor.py
+```
+
+查看代理日志：
+
+```zsh
+tail -f logs/proxy.log
+tail -f logs/proxy.log | grep -E 'fetchInfo|fetchCharacterInfo|modify|安全停止'
+```
+
+`http://127.0.0.1:23410/` 是代理入口，不是网页，直接打开出现 502 属于正常现象。
+
+默认日志只记录消息 ID、RPC 方法名和是否修改，不记录完整请求正文。不要开启或分享包含
+登录过程的详细协议日志；也不要提交 `config/settings*.yaml`、`logs/` 或 `.runtime/`。
+
+常见问题：
+
+- **首次加载较慢**：专用 Chrome 正在建立独立的官方 AssetBundle 缓存，后续会更快；
+- **提示线上资源已更新**：等待 MajsoulData Actions 和 Release 跟进，再重新启动；
+- **代理启动失败**：先执行 `stop_macos.sh`，再查看 `logs/proxy.log`；
+- **角色或皮肤未更新**：确认最新 Release 同时包含 `max_data.yaml` 和 `liqi.desc`；
+- **需要官方最新资源**：不要使用 `MAJSOULMAX_OFFLINE=1`。
+
+## 六、项目、备份与恢复
+
+云端仓库：
+
+- [JustSayHi2u/MajsoulMax](https://github.com/JustSayHi2u/MajsoulMax)
+- [JustSayHi2u/MajsoulData](https://github.com/JustSayHi2u/MajsoulData)
+
+本地完整备份：
+
+- `雀魂插件备份/MajsoulMax-full-2026-08-09.bundle`
+- `雀魂插件备份/MajsoulData-full-2026-08-09.bundle`
+
+从 bundle 恢复示例：
+
+```zsh
+git clone "/Users/raybourne/Documents/娱乐/雀魂插件备份/MajsoulMax-full-2026-08-09.bundle" MajsoulMax-restored
+```
+
+本地私有配置、日志、Chrome 缓存和登录状态已被 `.gitignore` 排除，不会随 Git 推送。
+

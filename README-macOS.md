@@ -1,5 +1,8 @@
 # 雀魂 MAX：macOS 网页版
 
+> 日常启动、更新、配置和排障请优先查看
+> [中文使用与配置说明](GUIDE.zh-CN.md)。
+
 这份分支已在 Apple Silicon、macOS 26.5.1、Google Chrome 和 Python 3.12
 环境完成本地代理与 HTTPS 转发验证。推荐使用网页版；它不需要修改系统代理，也不需要
 安装全局根证书。
