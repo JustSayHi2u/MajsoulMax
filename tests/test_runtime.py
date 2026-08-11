@@ -356,12 +356,15 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual((account.level.id, account.level.score), (10502, 3456))
         self.assertEqual((account.level3.id, account.level3.score), (20303, 987))
 
-    def test_preview_preserves_account_info_and_finish_reward_for_settlement(self):
+    def test_preview_preserves_real_settlement_but_masks_character_affinity(self):
         save_settings = mock.patch.object(mod.mod, "SaveSettings")
         save_settings.start()
         self.addCleanup(save_settings.stop)
         plugin = mod.mod("test")
         plugin.safe["account_id"] = 12345
+        plugin.safe["main_character_id"] = 200001
+        real_character = liqi_pb2.Character(charid=200001, level=2, exp=120)
+        plugin.safe["characters"] = [real_character]
         plugin.settings["config"]["title"] = 600166
         plugin.settings["config"]["local_display"] = {
             "nickname": "本地测试名",
@@ -409,19 +412,72 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(modified, b"")
         self.assertEqual(response.content, response_bytes)
 
-        finish_reward = liqi_pb2.NotifyGameFinishRewardV2()
+        finish_reward = liqi_pb2.NotifyGameFinishRewardV2(mode_id=12)
+        finish_reward.level_change.origin.id = 10402
+        finish_reward.level_change.origin.score = 2345
+        finish_reward.level_change.final.id = 10402
+        finish_reward.level_change.final.score = 2377
+        finish_reward.level_change.type = 1
+        finish_reward.match_chest.chest_id = 101
+        finish_reward.match_chest.origin = 40
+        finish_reward.match_chest.final = 55
+        finish_reward.main_character.level = 3
+        finish_reward.main_character.exp = 456
+        finish_reward.main_character.add = 32
+        finish_reward.character_gift.origin = 7
+        finish_reward.character_gift.final = 8
+        finish_reward.character_gift.add = 1
+        badge = finish_reward.badges.add()
+        badge.id = 9001
+        badge.counter = 3
+        preserved_fields = {
+            field: getattr(finish_reward, field).SerializeToString()
+            for field in ("level_change", "match_chest", "character_gift")
+        }
+        preserved_badges = [item.SerializeToString() for item in finish_reward.badges]
         finish_bytes = b"\x01" + basic_pb2.BaseMessage(
             method_name=".lq.NotifyGameFinishRewardV2",
             data=finish_reward.SerializeToString(),
         ).SerializeToString()
         finish = FlowMessage(finish_bytes, from_client=False)
         modify, drop, modified, inject, _ = plugin.main(finish, parser)
+        self.assertTrue(modify)
+        self.assertFalse(drop)
+        self.assertFalse(inject)
+        envelope = basic_pb2.BaseMessage()
+        envelope.ParseFromString(modified[1:])
+        displayed = liqi_pb2.NotifyGameFinishRewardV2.FromString(envelope.data)
+        self.assertEqual(displayed.mode_id, 12)
+        self.assertEqual(
+            (
+                displayed.main_character.level,
+                displayed.main_character.exp,
+                displayed.main_character.add,
+            ),
+            (5, 0, 0),
+        )
+        for field, serialized in preserved_fields.items():
+            with self.subTest(field=field):
+                self.assertEqual(getattr(displayed, field).SerializeToString(), serialized)
+        self.assertEqual(
+            [item.SerializeToString() for item in displayed.badges], preserved_badges
+        )
+        self.assertEqual((real_character.level, real_character.exp), (3, 456))
+        self.assertNotIn(
+            ".lq.NotifyGameFinishRewardV2", plugin.PREVIEW_SKIP_NOTIFICATIONS
+        )
+        self.assertIn(method, plugin.PREVIEW_SKIP_RESPONSES)
+
+        empty_finish_bytes = b"\x01" + basic_pb2.BaseMessage(
+            method_name=".lq.NotifyGameFinishRewardV2",
+            data=liqi_pb2.NotifyGameFinishRewardV2().SerializeToString(),
+        ).SerializeToString()
+        empty_finish = FlowMessage(empty_finish_bytes, from_client=False)
+        modify, drop, modified, inject, _ = plugin.main(empty_finish, parser)
         self.assertFalse(modify)
         self.assertFalse(drop)
         self.assertFalse(inject)
         self.assertEqual(modified, b"")
-        self.assertEqual(finish.content, finish_bytes)
-        self.assertIn(method, plugin.PREVIEW_SKIP_RESPONSES)
 
     def test_preview_auth_game_changes_only_local_players_appearance(self):
         save_settings = mock.patch.object(mod.mod, "SaveSettings")

@@ -169,6 +169,8 @@ config:
 
 `score` 是纯本地显示数值，不会改变真实段位积分。个人资料页与终局结算不会应用这些
 本地值，始终显示服务器真实称号、段位、总分及本局加减分，避免结算动画前后跳分。
+终局人物好感度则只在服务器到本机的响应中保持五级满好感；服务器仍对真实主角色正常
+结算好感度，其他奖励字段保持原样。
 
 ### 自动生成文件
 
@@ -233,7 +235,7 @@ tail -f logs/proxy.log | grep -E 'fetchInfo|fetchCharacterInfo|modify|安全停�
 
 本地完整备份：
 
-- `雀魂插件备份/MajsoulMax-full-2026-08-10-windows.bundle`
+- `雀魂插件备份/MajsoulMax-full-2026-08-11-affinity.bundle`
 - `雀魂插件备份/MajsoulData-full-2026-08-09.bundle`
 
 从 bundle 恢复示例：

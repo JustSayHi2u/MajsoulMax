@@ -73,7 +73,6 @@ class mod:
     })
     PREVIEW_SKIP_NOTIFICATIONS = {
         '.lq.NotifyRoomPlayerUpdate',
-        '.lq.NotifyGameFinishRewardV2',
         '.lq.NotifyCustomContestSystemMsg',
         '.lq.NotifyAnnouncementUpdate',
     }
@@ -367,17 +366,21 @@ config:
                     #     if self.settings['config']['show_server']:
                     #         p.nickname =self.get_zone_id(p.account_id)+p.nickname
                 case '.lq.NotifyGameFinishRewardV2':
-                    modify = True
                     data = liqi_pb2.NotifyGameFinishRewardV2()
                     data.ParseFromString(msg_block.data)
-                    for c in self.safe['characters']:
-                        if c.charid == self.safe['main_character_id']:
-                            c.exp = data.main_character.exp
-                            c.level = data.main_character.level
-                            break
-                    data.main_character.add = 0
-                    data.main_character.exp = 0
-                    data.main_character.level = 5
+                    # 终局通知同时承载真实段位、宝箱等奖励和人物好感度。
+                    # 只遮蔽发往本机的好感度显示，其他结算字段保持服务器原值。
+                    if data.HasField('main_character'):
+                        modify = True
+                        server_main_character_id = self.safe.get('main_character_id')
+                        for c in self.safe.get('characters', ()):
+                            if c.charid == server_main_character_id:
+                                c.exp = data.main_character.exp
+                                c.level = data.main_character.level
+                                break
+                        data.main_character.add = 0
+                        data.main_character.exp = 0
+                        data.main_character.level = 5
                 case '.lq.NotifyCustomContestSystemMsg':
                     if self.settings['config']['show_server']:
                         modify = True
