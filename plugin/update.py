@@ -4,6 +4,7 @@ import os
 import re
 import tempfile
 from pathlib import Path
+from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 import requests
@@ -19,6 +20,7 @@ LIQI_FILES = {
     "max_data.yaml": ROOT / "config" / "max_data.yaml",
     "liqi.desc": ROOT / "proto" / "liqi.desc",
 }
+TITLE_CATALOG_FILE = ROOT / "config" / "title_catalog.json"
 
 
 class StaleDataError(RuntimeError):
@@ -55,10 +57,105 @@ def _latest_release(repository: str, token: str) -> requests.Response:
     return response
 
 
-def _get_json(url: str, token: str = "", timeout: int = 15) -> dict:
+def _get_json(url: str, token: str = "", timeout: int = 15) -> Any:
     response = requests.get(url, timeout=timeout, headers=_auth_headers(token))
     response.raise_for_status()
     return response.json()
+
+
+def _normalized_asset_path(path: str) -> str:
+    return path.replace("\\", "/").lstrip("/").lower()
+
+
+def _title_ids_with_local_assets(titles: list[dict], localized_images: dict) -> list[int]:
+    """只保留当前 issuer 的客户端资源包中确实存在图标的称号。"""
+    items = localized_images.get("items")
+    if not isinstance(items, list):
+        raise ValueError("localizedImg 缺少 items")
+    asset_paths = {
+        _normalized_asset_path(item["filepath"])
+        for item in items
+        if isinstance(item, dict) and isinstance(item.get("filepath"), str)
+    }
+    title_ids = []
+    for title in titles:
+        if not isinstance(title, dict):
+            continue
+        title_id = title.get("id")
+        icon = title.get("icon")
+        if (
+            isinstance(title_id, int)
+            and not isinstance(title_id, bool)
+            and isinstance(icon, str)
+            and _normalized_asset_path(icon) in asset_paths
+        ):
+            title_ids.append(title_id)
+    if not title_ids:
+        raise ValueError("当前区服称号资源清单为空")
+    return title_ids
+
+
+def _download_title_catalog(version: str, token: str = "") -> dict:
+    metadata = _release_metadata(version, token)
+    issuer = metadata["issuer"]
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", issuer):
+        raise ValueError(f"无效的客户端 issuer: {issuer!r}")
+    repository = _data_repository()
+    base_url = f"https://raw.githubusercontent.com/{repository}/{version}/data"
+    titles = _get_json(
+        f"{base_url}/tables/item_definition/title.json", token=token, timeout=30
+    )
+    localized_images = _get_json(
+        f"{base_url}/client/docs/localizedImg_{issuer}.json",
+        token=token,
+        timeout=30,
+    )
+    if not isinstance(titles, list):
+        raise ValueError("title.json 格式无效")
+    return {
+        "version": version,
+        "issuer": issuer,
+        "title": _title_ids_with_local_assets(titles, localized_images),
+    }
+
+
+def ensure_title_catalog(version: str, token: str = "") -> dict:
+    """缓存与数据版本绑定的区服称号白名单，防止跨区空资源进入客户端。"""
+    try:
+        cached = json.loads(TITLE_CATALOG_FILE.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        cached = None
+    if (
+        isinstance(cached, dict)
+        and cached.get("version") == version
+        and isinstance(cached.get("title"), list)
+        and cached["title"]
+    ):
+        logger.success(
+            "已载入区服称号资源清单：issuer={} 可用称号={} 个",
+            cached.get("issuer", "unknown"),
+            len(cached["title"]),
+        )
+        return cached
+
+    catalog = _download_title_catalog(version, token)
+    installed = YAML(typ="safe").load(LIQI_FILES["max_data.yaml"].read_text(encoding="utf-8"))
+    installed_titles = set((installed or {}).get("title") or [])
+    catalog["title"] = [
+        title_id for title_id in catalog["title"] if title_id in installed_titles
+    ]
+    if not catalog["title"]:
+        raise ValueError("区服称号清单与已安装 max_data.yaml 不匹配")
+    _atomic_write(
+        TITLE_CATALOG_FILE,
+        (json.dumps(catalog, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
+    )
+    logger.success(
+        "区服称号资源校验通过：issuer={} 可用称号={} 个",
+        catalog["issuer"],
+        len(catalog["title"]),
+    )
+    return catalog
 
 
 def _choose_url(entries: list[dict]) -> str:

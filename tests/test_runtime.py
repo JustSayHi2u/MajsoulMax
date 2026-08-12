@@ -160,6 +160,51 @@ class RuntimeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 update._data_repository()
 
+    def test_title_catalog_keeps_only_icons_available_in_current_locale(self):
+        titles = [
+            {"id": 600001, "icon": "deco/title/shared/pic/shared.png"},
+            {"id": 600002, "icon": "deco/title/jp_only/pic/jp_only.png"},
+        ]
+        localized_images = {
+            "items": [
+                {
+                    "filepath": "deco\\title\\shared\\pic\\shared.png",
+                    "fileType": 1,
+                }
+            ]
+        }
+        self.assertEqual(
+            update._title_ids_with_local_assets(titles, localized_images),
+            [600001],
+        )
+
+    def test_runtime_title_catalog_excludes_known_cross_locale_titles(self):
+        save_settings = mock.patch.object(mod.mod, "SaveSettings")
+        save_settings.start()
+        self.addCleanup(save_settings.stop)
+        plugin = mod.mod("test")
+
+        self.assertNotIn(600136, plugin.max_data["title"])
+        self.assertNotIn(600138, plugin.max_data["title"])
+        self.assertIn(600137, plugin.max_data["title"])
+        self.assertIn(600139, plugin.max_data["title"])
+
+        parser = liqi_new.LiqiProto()
+        plugin.settings["config"]["title"] = 600137
+        request = FlowMessage(
+            rpc_frame(
+                liqi_new.MsgType.Req,
+                64,
+                ".lq.Lobby.useTitle",
+                liqi_pb2.ReqUseTitle(title=600136),
+            ),
+            from_client=True,
+        )
+        _, drop, _, inject, _ = plugin.main(request, parser)
+        self.assertTrue(drop)
+        self.assertTrue(inject)
+        self.assertEqual(plugin.settings["config"]["title"], 600137)
+
     def test_preview_mode_forces_low_risk_settings(self):
         save_settings = mock.patch.object(mod.mod, "SaveSettings")
         save_settings.start()
@@ -700,13 +745,21 @@ class RuntimeTests(unittest.TestCase):
         catalog = YAML(typ="safe").load(
             (ROOT / "config" / "max_data.yaml").read_text(encoding="utf-8")
         )
+        title_catalog = json.loads(
+            (ROOT / "config" / "title_catalog.json").read_text(encoding="utf-8")
+        )
 
         self.assertEqual(
             len(modified.character_info.characters), len(catalog["character"])
         )
         self.assertEqual(list(modified.character_info.skins), catalog["skin"])
         self.assertEqual(
-            list(modified.title_list.title_list), catalog["title"]
+            list(modified.title_list.title_list),
+            [
+                title_id
+                for title_id in catalog["title"]
+                if title_id in set(title_catalog["title"])
+            ],
         )
         self.assertTrue(
             all(character.level == 5 for character in modified.character_info.characters)

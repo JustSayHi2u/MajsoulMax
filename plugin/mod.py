@@ -2,12 +2,16 @@ import json
 import liqi_new
 import random
 from collections.abc import Mapping
+from pathlib import Path
 from ruamel.yaml import YAML
 from loguru import logger
 from struct import unpack
 from proto import liqi_pb2, basic_pb2
 from google.protobuf import json_format
 from protobuf_compat import message_to_dict
+
+
+TITLE_CATALOG_PATH = Path('./config/title_catalog.json')
 
 
 
@@ -343,6 +347,22 @@ config:
         with open('./config/max_data.yaml', 'r', encoding='utf-8') as f:
             yaml = YAML()
             self.max_data = yaml.load(f)
+        catalog = json.loads(TITLE_CATALOG_PATH.read_text(encoding='utf-8'))
+        allowed_titles = set(catalog.get('title') or [])
+        self.max_data['title'] = [
+            title_id
+            for title_id in self.max_data.get('title', [])
+            if title_id in allowed_titles
+        ]
+        if not self.max_data['title']:
+            raise RuntimeError('当前区服可用称号清单为空')
+        configured_title = self.settings['config'].get('title', 0)
+        if configured_title and configured_title not in allowed_titles:
+            logger.warning(
+                '已停用缺少当前区服图片资源的称号：{}；本地称号已回退为无',
+                configured_title,
+            )
+            self.settings['config']['title'] = 0
 
     def local_response(self, method_name, msg_id, liqi_proto):
         method = liqi_proto.rpc_map.get(method_name)
@@ -501,8 +521,14 @@ config:
                         fake = True
                         data = liqi_pb2.ReqUseTitle()
                         data.ParseFromString(msg_block.data)
-                        self.settings['config']['title'] = data.title
-                        self.SaveSettings()
+                        if data.title == 0 or data.title in self.max_data['title']:
+                            self.settings['config']['title'] = data.title
+                            self.SaveSettings()
+                        else:
+                            logger.warning(
+                                '已拒绝缺少当前区服图片资源的称号：{}',
+                                data.title,
+                            )
                     case '.lq.Lobby.setLoadingImage':  # 加载CG
                         fake = True
                         data = liqi_pb2.ReqSetLoadingImage()

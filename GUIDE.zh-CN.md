@@ -182,6 +182,7 @@ config:
 以下文件由更新器维护，不要手工修改：
 
 - `config/max_data.yaml`：角色、皮肤、装扮、物品和语音等官方 ID；
+- `config/title_catalog.json`：与当前数据版本及区服绑定、确认存在图片资源的称号 ID；
 - `proto/liqi.desc`：当前 Liqi protobuf 协议描述符。
 
 ## 四、安全预览的边界
@@ -240,13 +241,13 @@ tail -f logs/proxy.log | grep -E 'fetchInfo|fetchCharacterInfo|modify|安全停�
 
 本地完整备份：
 
-- `雀魂插件备份/MajsoulMax-full-2026-08-12-profile.bundle`
-- `雀魂插件备份/MajsoulData-full-2026-08-09.bundle`
+- `雀魂插件备份/MajsoulMax-full-2026-08-12-title-assets.bundle`
+- `雀魂插件备份/MajsoulData-full-2026-08-12-title-assets.bundle`
 
 从 bundle 恢复示例：
 
 ```zsh
-git clone "/Users/raybourne/Documents/娱乐/雀魂插件备份/MajsoulMax-full-2026-08-12-profile.bundle" MajsoulMax-restored
+git clone "/Users/raybourne/Documents/娱乐/雀魂插件备份/MajsoulMax-full-2026-08-12-title-assets.bundle" MajsoulMax-restored
 ```
 
 本地私有配置、日志、Chrome 缓存和登录状态已被 `.gitignore` 排除，不会随 Git 推送。
