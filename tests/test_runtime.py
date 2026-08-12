@@ -578,6 +578,79 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn(".lq.Lobby.fetchAccountInfo", plugin.PREVIEW_SKIP_RESPONSES)
         self.assertIn(".lq.Lobby.fetchGameRecord", plugin.PREVIEW_SKIP_RESPONSES)
 
+    def test_profile_statistics_add_local_rank_aliases_only_for_self(self):
+        save_settings = mock.patch.object(mod.mod, "SaveSettings")
+        save_settings.start()
+        self.addCleanup(save_settings.stop)
+        plugin = mod.mod("test")
+        plugin.safe["account_id"] = 12345
+        plugin.settings["config"]["local_display"] = {
+            "nickname": "本地资料名",
+            "rank_4p": {"id": 10601, "score": 10000},
+            "rank_3p": {"id": 20601, "score": 10000},
+        }
+        parser = liqi_new.LiqiProto()
+        method = ".lq.Lobby.fetchAccountStatisticInfo"
+
+        def round_trip(message_id, account_id):
+            request = FlowMessage(
+                rpc_frame(
+                    liqi_new.MsgType.Req,
+                    message_id,
+                    method,
+                    liqi_pb2.ReqAccountStatisticInfo(account_id=account_id),
+                ),
+                from_client=True,
+            )
+            request_result = plugin.main(request, parser)
+            self.assertFalse(request_result[0])
+            self.assertFalse(request_result[1])
+            self.assertFalse(request_result[3])
+            parser.parse(request)
+
+            response_data = liqi_pb2.ResAccountStatisticInfo()
+            total = response_data.detail_data.rank_statistic.total_statistic
+            total.all_level_statistic.game_mode.add(mode=1, game_count_sum=30)
+            total_4p = total.level_data_list.add(rank_level=10403)
+            total_4p.statistic.game_mode.add(mode=1, game_count_sum=12)
+            total_3p = total.level_data_list.add(rank_level=20403)
+            total_3p.statistic.game_mode.add(mode=2, game_count_sum=8)
+            month = response_data.detail_data.rank_statistic.month_statistic
+            month.all_level_statistic.game_mode.add(mode=1, game_count_sum=5)
+            response_bytes = rpc_frame(
+                liqi_new.MsgType.Res, message_id, "", response_data
+            )
+            response = FlowMessage(response_bytes, from_client=False)
+            result = plugin.main(response, parser)
+            return response_data, response_bytes, result
+
+        original, _, (modify, drop, modified, inject, _) = round_trip(89, 12345)
+        self.assertTrue(modify)
+        self.assertFalse(drop)
+        self.assertFalse(inject)
+        envelope = basic_pb2.BaseMessage()
+        envelope.ParseFromString(modified[3:])
+        displayed = liqi_pb2.ResAccountStatisticInfo.FromString(envelope.data)
+        rank_statistic = displayed.detail_data.rank_statistic
+        total_by_id = {
+            item.rank_level: item for item in rank_statistic.total_statistic.level_data_list
+        }
+        month_ids = {
+            item.rank_level for item in rank_statistic.month_statistic.level_data_list
+        }
+        self.assertEqual(set(total_by_id), {10403, 20403, 10601, 20601})
+        self.assertEqual(month_ids, {10601, 20601})
+        self.assertEqual(total_by_id[10403], original.detail_data.rank_statistic.total_statistic.level_data_list[0])
+        self.assertEqual(total_by_id[20403], original.detail_data.rank_statistic.total_statistic.level_data_list[1])
+        self.assertEqual(total_by_id[10601].statistic.game_mode[0].game_count_sum, 12)
+        self.assertEqual(total_by_id[20601].statistic.game_mode[0].game_count_sum, 8)
+
+        _, other_bytes, (modify, drop, modified, inject, _) = round_trip(90, 54321)
+        self.assertFalse(modify)
+        self.assertFalse(drop)
+        self.assertFalse(inject)
+        self.assertEqual(modified, b"")
+
     def test_fetch_info_unlocks_current_character_and_skin_catalog(self):
         save_settings = mock.patch.object(mod.mod, "SaveSettings")
         save_settings.start()

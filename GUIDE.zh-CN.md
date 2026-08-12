@@ -167,10 +167,15 @@ config:
 | 雀圣一～三 | `10501`～`10503` | `20501`～`20503` |
 | 魂天 | `10601` | `20601` |
 
-`score` 是纯本地显示数值，不会改变真实段位积分。个人资料页与终局结算不会应用这些
-本地值，始终显示服务器真实称号、段位、总分及本局加减分，避免结算动画前后跳分。
-终局人物好感度则只在服务器到本机的响应中保持五级满好感；服务器仍对真实主角色正常
-结算好感度，其他奖励字段保持原样。
+`score` 是纯本地显示数值，不会改变真实段位积分。终局结算不会应用这些本地值，始终
+显示服务器真实称号、段位、总分及本局加减分，避免结算动画前后跳分。终局人物好感度
+则只在服务器到本机的响应中保持五级满好感；服务器仍对真实主角色正常结算好感度，
+其他奖励字段保持原样。
+
+新版客户端的本人资料页可能沿用大厅中的本地段位，并按该段位查找统计条目。插件只在
+查看本人资料时，为 `local_display` 的四麻/三麻段位增加本地兼容索引；索引中的统计
+数字仍复制自服务器真实段位/总计，服务器原始记录保持不变，查看其他玩家的资料也不会
+修改。
 
 ### 自动生成文件
 
@@ -235,13 +240,13 @@ tail -f logs/proxy.log | grep -E 'fetchInfo|fetchCharacterInfo|modify|安全停�
 
 本地完整备份：
 
-- `雀魂插件备份/MajsoulMax-full-2026-08-11-affinity.bundle`
+- `雀魂插件备份/MajsoulMax-full-2026-08-12-profile.bundle`
 - `雀魂插件备份/MajsoulData-full-2026-08-09.bundle`
 
 从 bundle 恢复示例：
 
 ```zsh
-git clone "/Users/raybourne/Documents/娱乐/雀魂插件备份/MajsoulMax-full-2026-08-09.bundle" MajsoulMax-restored
+git clone "/Users/raybourne/Documents/娱乐/雀魂插件备份/MajsoulMax-full-2026-08-12-profile.bundle" MajsoulMax-restored
 ```
 
 本地私有配置、日志、Chrome 缓存和登录状态已被 `.gitignore` 排除，不会随 Git 推送。

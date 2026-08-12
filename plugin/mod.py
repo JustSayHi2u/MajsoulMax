@@ -220,6 +220,44 @@ config:
                 level.id = rank['id']
                 level.score = rank['score']
 
+    def ApplyLocalProfileRankStatistics(self, response):
+        """给本人资料页补本地段位索引；服务器原始统计条目保持不变。"""
+        if not self.preview_only or not response.HasField('detail_data'):
+            return False
+        detail = response.detail_data
+        if not detail.HasField('rank_statistic'):
+            return False
+
+        target_ids = {
+            rank['id']
+            for rank in self.settings['config']['local_display'].values()
+            if isinstance(rank, Mapping) and rank.get('id')
+        }
+        changed = False
+        for rank_data in (
+            detail.rank_statistic.total_statistic,
+            detail.rank_statistic.month_statistic,
+        ):
+            existing = {entry.rank_level for entry in rank_data.level_data_list}
+            for target_id in sorted(target_ids - existing):
+                prefix = target_id // 10000
+                source = next(
+                    (
+                        entry
+                        for entry in reversed(rank_data.level_data_list)
+                        if entry.rank_level // 10000 == prefix
+                    ),
+                    None,
+                )
+                alias = rank_data.level_data_list.add()
+                alias.rank_level = target_id
+                if source is not None:
+                    alias.statistic.CopyFrom(source.statistic)
+                else:
+                    alias.statistic.CopyFrom(rank_data.all_level_statistic)
+                changed = True
+        return changed
+
     @property
     def preview_only(self):
         return bool(self.settings['config'].get('preview_only', True))
@@ -565,6 +603,14 @@ config:
                         if self._is_extra_emoji(msg_block):
                             fake = True
                             logger.warning('已拦截额外对局表情（emo > 9）')
+                    case '.lq.Lobby.fetchAccountStatisticInfo':
+                        data = liqi_pb2.ReqAccountStatisticInfo()
+                        data.ParseFromString(msg_block.data)
+                        profile_targets = getattr(
+                            liqi_proto, '_majsoulmax_profile_targets', {}
+                        )
+                        profile_targets[msg_id] = data.account_id
+                        liqi_proto._majsoulmax_profile_targets = profile_targets
 
 
                 if fake:
@@ -790,6 +836,15 @@ config:
                         #             data.account.nickname = '[EN]'+data.account.nickname
                         #         case _:
                         #             data.account.nickname = '[??]'+data.account.nickname
+                    case '.lq.Lobby.fetchAccountStatisticInfo':
+                        profile_targets = getattr(
+                            liqi_proto, '_majsoulmax_profile_targets', {}
+                        )
+                        target_account_id = profile_targets.pop(msg_id, None)
+                        if target_account_id == self.safe.get('account_id'):
+                            data = liqi_pb2.ResAccountStatisticInfo()
+                            data.ParseFromString(msg_block.data)
+                            modify = self.ApplyLocalProfileRankStatistics(data)
                     case '.lq.Lobby.fetchTitleList':  # 获取称号列表
                         modify = True
                         data = liqi_pb2.ResTitleList()
