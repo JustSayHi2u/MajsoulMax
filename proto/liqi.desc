@@ -1,5 +1,5 @@
 
-÷ë
+ı¶
 com_struct.protolq"Ë
 Account
 
@@ -624,7 +624,74 @@ activityId'
 activityId
 zone (Rzone%
 bags (2.lq.IslandBagDataRbags(
-zones (2.lq.IslandZoneDataRzones"û
+zones (2.lq.IslandZoneDataRzones"Î
+ActivityMajClubChanges6
+game (2".lq.ActivityMajClubGameDataChangesRgame?
+upgrade (2%.lq.ActivityMajClubUpgradeDataChangesRupgradeX
+illustrated_book (2-.lq.ActivityMajClubIllustratedBookDataChangesRillustratedBook"X
+ActivityMajClubCharacterData
+id (Rid
+tags (Rtags
+power (Rpower"v
+&ActivityMajClubCharacterDataArrayDirty
+dirty (Rdirty6
+value (2 .lq.ActivityMajClubCharacterDataRvalue"}
+ ActivityMajClubCharacterRoomData!
+character_id (RcharacterId
+room_id (RroomId
+
+desktop_id (R	desktopId"~
+*ActivityMajClubCharacterRoomDataArrayDirty
+dirty (Rdirty:
+value (2$.lq.ActivityMajClubCharacterRoomDataRvalue"_
+ActivityMajClubCustomerData
+id (Rid
+power (Rpower
+patience (Rpatience"Ù
+ActivityMajClubData
+activity_id (R
+activityId/
+game (2.lq.ActivityMajClubGameDataRgame8
+upgrade (2.lq.ActivityMajClubUpgradeDataRupgradeQ
+illustrated_book (2&.lq.ActivityMajClubIllustratedBookDataRillustratedBook"„
+ActivityMajClubGameData
+level (RlevelT
+character_room_data (2$.lq.ActivityMajClubCharacterRoomDataRcharacterRoomData=
+	customersd (2.lq.ActivityMajClubCustomerDataR	customers
+
+start_timee (R	startTime"ß
+ActivityMajClubGameDataChanges%
+level (2.lq.UInt32DirtyRlevel^
+character_room_data (2..lq.ActivityMajClubCharacterRoomDataArrayDirtyRcharacterRoomData"Û
+"ActivityMajClubIllustratedBookData9
+unlocked_customer_level_1 (RunlockedCustomerLevel19
+unlocked_customer_level_2 (RunlockedCustomerLevel2%
+highest_income (RhighestIncome0
+total_customer_count (RtotalCustomerCount"»
+)ActivityMajClubIllustratedBookDataChangesO
+unlocked_customer_level_1 (2.lq.UInt32ArrayDirtyRunlockedCustomerLevel1O
+unlocked_customer_level_2 (2.lq.UInt32ArrayDirtyRunlockedCustomerLevel26
+highest_income (2.lq.UInt32DirtyRhighestIncomeA
+total_customer_count (2.lq.UInt32DirtyRtotalCustomerCount"Ö
+ActivityMajClubRoomData
+id (Rid.
+desktop_count_level (RdesktopCountLevel*
+desktop_fee_level (RdesktopFeeLevel"l
+!ActivityMajClubRoomDataArrayDirty
+dirty (Rdirty1
+value (2.lq.ActivityMajClubRoomDataRvalue"π
+ActivityMajClubUpgradeData1
+rooms (2.lq.ActivityMajClubRoomDataRrooms@
+
+characters (2 .lq.ActivityMajClubCharacterDataR
+characters&
+wait_zone_level (RwaitZoneLevel"Â
+!ActivityMajClubUpgradeDataChanges;
+rooms (2%.lq.ActivityMajClubRoomDataArrayDirtyRroomsJ
+
+characters (2*.lq.ActivityMajClubCharacterDataArrayDirtyR
+characters7
+wait_zone_level (2.lq.UInt32DirtyRwaitZoneLevel"û
 ActivityMarathonCheckData
 round (Rround
 item (Ritem
@@ -998,7 +1065,7 @@ extraEmoji%
 chest_id (RchestId(
 total_open_count (RtotalOpenCount(
 face_black_count (RfaceBlackCount5
-ticket_face_black_count (RticketFaceBlackCount"≠
+ticket_face_black_count (RticketFaceBlackCount" 
 ClientDeviceInfo
 platform (	Rplatform
 hardware (	Rhardware
@@ -1017,7 +1084,8 @@ is_browser (R	isBrowser
 
 user_agent (	R	userAgent
 screen_type (R
-screenType"ä
+screenType
+	device_id (	RdeviceId"ä
 ClientDeviceInfoLog5
 device_info (2.lq.ClientDeviceInfoR
 deviceInfo
@@ -3838,7 +3906,7 @@ state_list (2.lq.GamePlayerStateR	stateList"d
 is_end (RisEnd
 step (Rstep2
 game_restore (2.lq.GameRestoreRgameRestorebproto3
-öõ
+“™
 cli_lobby.protolqamulet_struct.protocom_struct.proto"Ï
 ContestSetting>
 level_limit (2.lq.ContestSetting.LevelLimitR
@@ -4711,7 +4779,51 @@ random_key (	R	randomKey<
 	ReqLogout"@
 ReqLogReport
 success (Rsuccess
-failed (Rfailed"≈
+failed (Rfailed">
+ReqMajClubActivityFetchData
+activity_id (R
+activityId"ö
+ReqMajClubActivityFinishDay
+activity_id (R
+activityIdQ
+customer_list (2,.lq.ReqMajClubActivityFinishDay.CustomerDataRcustomerList
+income (Rincomeo
+CustomerData
+id (Rid
+emo (Remo
+result (Rresult%
+payment_amount (RpaymentAmount"ó
+ReqMajClubActivitySaveRoomData
+activity_id (R
+activityIdT
+character_room_data (2$.lq.ActivityMajClubCharacterRoomDataRcharacterRoomData"ì
+ReqMajClubActivityStartDay
+activity_id (R
+activityIdT
+character_room_data (2$.lq.ActivityMajClubCharacterRoomDataRcharacterRoomData"[
+ReqMajClubActivityUnlockDesktop
+activity_id (R
+activityId
+room_id (RroomId"X
+ReqMajClubActivityUnlockRoom
+activity_id (R
+activityId
+room_id (RroomId"m
+'ReqMajClubActivityUpgradeCharacterPower
+activity_id (R
+activityId!
+character_id (RcharacterId"k
+%ReqMajClubActivityUpgradeCharacterTag
+activity_id (R
+activityId!
+character_id (RcharacterId"\
+ ReqMajClubActivityUpgradeRoomFee
+activity_id (R
+activityId
+room_id (RroomId"C
+ ReqMajClubActivityUpgradeWaiting
+activity_id (R
+activityId"≈
 ReqMarathonActivityFinishRace
 activity_id (R
 activityId:
@@ -5984,7 +6096,7 @@ account_id (R	accountIdF
 receive_count (RreceiveCount"g
 ResFetchGamingInfo
 error (2	.lq.ErrorRerror0
-	game_info (2.lq.GameConnectInfoRgameInfo"≈
+	game_info (2.lq.GameConnectInfoRgameInfo"Ñ
 ResFetchInfo
 error (2	.lq.ErrorRerror2
 server_time (2.lq.ResServerTimeR
@@ -6023,7 +6135,8 @@ vip_reward (2.lq.ResVipRewardR	vipRewardB
 random_character (2.lq.ResRandomCharacterRrandomCharacterL
 maintenance_info  (2!.lq.ResFetchServerMaintenanceInfoRmaintenanceInfo1
 	seer_info! (2.lq.ResFetchSeerInfoRseerInfoJ
-annual_report_info" (2.lq.ResFetchAnnualReportInfoRannualReportInfo"B
+annual_report_info" (2.lq.ResFetchAnnualReportInfoRannualReportInfo=
+recharge_info# (2.lq.ResFetchRechargeInfoRrechargeInfo"B
 ResFetchJPCommonCreditCardOrder
 error (2	.lq.ErrorRerror"≤
 ResFetchLastPrivacy
@@ -6114,7 +6227,13 @@ account_id (R	accountId
 	team_name (	RteamName"Z
 ResFetchrecentFriend
 error (2	.lq.ErrorRerror!
-account_list (RaccountList"√
+account_list (RaccountList"è
+ResFetchRechargeInfo
+error (2	.lq.ErrorRerror
+
+time_range (R	timeRange%
+recharged_list (RrechargedList
+now (Rnow"√
 ResFetchRefundOrder
 error (2	.lq.ErrorRerror9
 orders (2!.lq.ResFetchRefundOrder.OrderInfoRorders%
@@ -6344,7 +6463,21 @@ signupTime)
 error (2	.lq.ErrorRerror"N
 ResMailInfo
 error (2	.lq.ErrorRerror
-mails (2.lq.MailRmails"¨
+mails (2.lq.MailRmails"q
+ResMajClubActivityCommon
+error (2	.lq.ErrorRerror4
+changes (2.lq.ActivityMajClubChangesRchanges"k
+ResMajClubActivityFetchData
+error (2	.lq.ErrorRerror+
+data (2.lq.ActivityMajClubDataRdata"å
+ResMajClubActivityFinishDay
+error (2	.lq.ErrorRerror4
+changes (2.lq.ActivityMajClubChangesRchanges
+result (Rresult"≤
+ResMajClubActivityStartDay
+error (2	.lq.ErrorRerror4
+changes (2.lq.ActivityMajClubChangesRchanges=
+	customers (2.lq.ActivityMajClubCustomerDataR	customers"¨
 ResMarathonActivityFinishRace
 error (2	.lq.ErrorRerror=
 highest_record (2.lq.MarathonGameRecordRhighestRecord+
@@ -9769,7 +9902,7 @@ date_limit (	R	dateLimit"Ö
 type (Rtype
 path (	Rpath
 	type_desc (	RtypeDescbproto3
-Ÿ8
+¢9
 notify_lobby.protolqcom_struct.proto"ˆ
  NotifyAccountChallengeTaskUpdate0
 
@@ -9790,7 +9923,9 @@ progresses"@
 update (2.lq.AccountUpdateRupdate"r
 NotifyActivityChange3
 new_activities (2.lq.ActivityRnewActivities%
-end_activities (RendActivities"R
+end_activities (RendActivities"G
+NotifyActivityChanges.
+club (2.lq.ActivityMajClubChangesRclub"R
 NotifyActivityPeriodTaskUpdate0
 
 progresses (2.lq.TaskProgressR
@@ -10028,7 +10163,7 @@ gift_limit (R	giftLimit(
 buddy_bonus (R
 buddyBonus0
 record_collect_limit (RrecordCollectLimitbproto3
-ØÚ
+—˙
 services.protolqcli_game.protocli_lobby.protocli_route.protocom_struct.proto2ı
 FastTest,
 authGame.lq.ReqAuthGame.lq.ResAuthGame0
@@ -10047,7 +10182,7 @@ buddyBonus0
 stopObserve.lq.ReqCommon.lq.ResCommon,
 syncGame.lq.ReqSyncGame.lq.ResSyncGame-
 terminateGame.lq.ReqCommon.lq.ResCommon5
-voteGameEnd.lq.ReqVoteGameEnd.lq.ResGameEndVote2ÉÈ
+voteGameEnd.lq.ReqVoteGameEnd.lq.ResGameEndVote2•Ò
 LobbyV
 addCollectedGameRecord.lq.ReqAddCollectedGameRecord.lq.ResAddCollectedGameRecord9
 addFinishedEnding.lq.ReqFinishedEnding.lq.ResCommon2
@@ -10257,7 +10392,8 @@ enterArena.lq.ReqEnterArena.lq.ResCommonV
 fetchRandomCharacter.lq.ReqCommon.lq.ResRandomCharacter_
 fetchRankPointLeaderboard .lq.ReqFetchRankPointLeaderboard .lq.ResFetchRankPointLeaderboardP
 fetchReadyPlayerList.lq.ReqFetchReadyPlayerList.lq.ResFetchReadyPlayerList<
-fetchRecentFriend.lq.ReqCommon.lq.ResFetchrecentFriend:
+fetchRecentFriend.lq.ReqCommon.lq.ResFetchrecentFriend<
+fetchRechargeInfo.lq.ReqCommon.lq.ResFetchRechargeInfo:
 fetchRefundOrder.lq.ReqCommon.lq.ResFetchRefundOrder;
 fetchReviveCoinInfo.lq.ReqCommon.lq.ResReviveCoinInfoJ
 fetchRollingNotice.lq.ReqFetchRollingNotice.lq.ResFetchRollingNotice+
@@ -10308,7 +10444,17 @@ enterArena.lq.ReqEnterArena.lq.ResCommonV
 login.lq.ReqLogin.lq.ResLogin,
 	loginBeat.lq.ReqLoginBeat.lq.ResCommon,
 loginSuccess.lq.ReqCommon.lq.ResCommon&
-logout.lq.ReqLogout.lq.ResLogoutb
+logout.lq.ReqLogout.lq.ResLogout\
+majClubActivityFetchData.lq.ReqMajClubActivityFetchData.lq.ResMajClubActivityFetchData\
+majClubActivityFinishDay.lq.ReqMajClubActivityFinishDay.lq.ResMajClubActivityFinishDay_
+majClubActivitySaveRoomData".lq.ReqMajClubActivitySaveRoomData.lq.ResMajClubActivityCommonY
+majClubActivityStartDay.lq.ReqMajClubActivityStartDay.lq.ResMajClubActivityStartDaya
+majClubActivityUnlockDesktop#.lq.ReqMajClubActivityUnlockDesktop.lq.ResMajClubActivityCommon[
+majClubActivityUnlockRoom .lq.ReqMajClubActivityUnlockRoom.lq.ResMajClubActivityCommonq
+$majClubActivityUpgradeCharacterPower+.lq.ReqMajClubActivityUpgradeCharacterPower.lq.ResMajClubActivityCommonm
+"majClubActivityUpgradeCharacterTag).lq.ReqMajClubActivityUpgradeCharacterTag.lq.ResMajClubActivityCommonc
+majClubActivityUpgradeRoomFee$.lq.ReqMajClubActivityUpgradeRoomFee.lq.ResMajClubActivityCommonc
+majClubActivityUpgradeWaiting$.lq.ReqMajClubActivityUpgradeWaiting.lq.ResMajClubActivityCommonb
 marathonActivityFinishRace!.lq.ReqMarathonActivityFinishRace!.lq.ResMarathonActivityFinishRace_
 marathonActivityStartRace .lq.ReqMarathonActivityStartRace .lq.ResMarathonActivityStartRace1
 	matchGame.lq.ReqJoinMatchQueue.lq.ResCommon,
