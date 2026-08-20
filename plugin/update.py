@@ -188,10 +188,12 @@ def _release_metadata(version: str, token: str) -> dict:
     missing = required - set(metadata)
     if missing:
         raise ValueError(f"MajsoulData meta.json 缺少字段: {sorted(missing)}")
-    if not version.endswith(f"-{metadata['product_version']}"):
+    legacy_suffix = f"-{metadata['product_version']}"
+    bundle_suffix = f"{legacy_suffix}-{metadata['bundle_hash']}"
+    if not (version.endswith(legacy_suffix) or version.endswith(bundle_suffix)):
         raise ValueError(
-            f"MajsoulData 标签 {version} 与 product_version "
-            f"{metadata['product_version']} 不一致"
+            f"MajsoulData 标签 {version} 与 product_version/bundle_hash "
+            f"{metadata['product_version']}/{metadata['bundle_hash']} 不一致"
         )
     return metadata
 

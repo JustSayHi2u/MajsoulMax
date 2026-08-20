@@ -46,6 +46,10 @@ class mod:
         '.lq.Lobby.mmoActivityDebugSetTeamCandidate',
         '.lq.Lobby.mmoActivitySetCharacter',
         '.lq.Lobby.mmoActivitySetTeamMember',
+        '.lq.Lobby.majClubActivitySaveRoomData',
+        '.lq.Lobby.majClubActivityStartDay',
+        '.lq.Lobby.majClubActivityUpgradeCharacterPower',
+        '.lq.Lobby.majClubActivityUpgradeCharacterTag',
         '.lq.Lobby.sendActivityGiftToFriend',
         '.lq.Lobby.storyActivityReceiveAllFinishReward',
         '.lq.Lobby.storyActivityReceiveEndingReward',
@@ -601,28 +605,7 @@ config:
                         self.settings['config']['random_character']['enabled'] = data.enabled
                         self.settings['config']['random_character']['pool'] = message_to_dict(data)['pool']
                         self.SaveSettings()
-                    case method if method in {
-                        '.lq.Lobby.sendGiftToCharacter',
-                        '.lq.Lobby.upgradeCharacter',
-                        '.lq.Lobby.useBagItem',
-                        '.lq.Lobby.sellItem',
-                        '.lq.Lobby.openManualItem',
-                        '.lq.Lobby.openPreChestItem',
-                        '.lq.Lobby.openRandomRewardItem',
-                        '.lq.Lobby.openAllRewardItem',
-                        '.lq.Lobby.composeShard',
-                        '.lq.Lobby.mmoActivityDebugSetTeamCandidate',
-                        '.lq.Lobby.mmoActivitySetCharacter',
-                        '.lq.Lobby.mmoActivitySetTeamMember',
-                        '.lq.Lobby.sendActivityGiftToFriend',
-                        '.lq.Lobby.storyActivityReceiveAllFinishReward',
-                        '.lq.Lobby.storyActivityReceiveEndingReward',
-                        '.lq.Lobby.storyActivityReceiveFinishReward',
-                        '.lq.Lobby.storyActivityUnlock',
-                        '.lq.Lobby.storyActivityUnlockEnding',
-                        '.lq.Lobby.storyActivityUnlockEndingAndReceive',
-                        '.lq.Lobby.unlockActivitySpotEnding',
-                    }:
+                    case method if method in self.LOCAL_ONLY_REQUESTS:
                         # 客户端角色/背包包含本地注入项，禁止与服务器资产发生混用。
                         fake = True
                     case '.lq.FastTest.broadcastInGame':

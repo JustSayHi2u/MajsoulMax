@@ -145,6 +145,26 @@ class RuntimeTests(unittest.TestCase):
                 {"product_version": "4.0.46", "bundle_hash": "new"},
             )
 
+    def test_release_metadata_accepts_bundle_addressed_and_legacy_tags(self):
+        metadata = {
+            "client_url": "https://game.maj-soul.com/1/",
+            "issuer": "chs_t",
+            "product_version": "4.0.46",
+            "bundle_profile": "ASTC",
+            "bundle_hash": "a" * 40,
+        }
+        with mock.patch.object(update, "_get_json", return_value=metadata):
+            self.assertEqual(
+                update._release_metadata("0.16.267-4.0.46", ""),
+                metadata,
+            )
+            self.assertEqual(
+                update._release_metadata(f"0.16.267-4.0.46-{'a' * 40}", ""),
+                metadata,
+            )
+            with self.assertRaises(ValueError):
+                update._release_metadata(f"0.16.267-4.0.46-{'b' * 40}", "")
+
     def test_data_repository_can_switch_to_a_maintained_fork(self):
         with mock.patch.dict("os.environ", {}, clear=True):
             self.assertEqual(update._data_repository(), "JustSayHi2u/MajsoulData")
@@ -273,6 +293,10 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn(".lq.Lobby.receiveEndingReward", methods)
         self.assertIn(".lq.Lobby.useBagItem", methods)
         self.assertIn(".lq.Lobby.mmoActivitySetCharacter", methods)
+        self.assertIn(".lq.Lobby.majClubActivitySaveRoomData", methods)
+        self.assertIn(".lq.Lobby.majClubActivityStartDay", methods)
+        self.assertIn(".lq.Lobby.majClubActivityUpgradeCharacterPower", methods)
+        self.assertIn(".lq.Lobby.majClubActivityUpgradeCharacterTag", methods)
         self.assertIn(".lq.Lobby.storyActivityUnlockEnding", methods)
 
     def test_current_protocol_has_no_unguarded_asset_writes(self):

@@ -185,6 +185,10 @@ config:
 - `config/title_catalog.json`：与当前数据版本及区服绑定、确认存在图片资源的称号 ID；
 - `proto/liqi.desc`：当前 Liqi protobuf 协议描述符。
 
+MajsoulData 的新 Release 标签格式为
+`文档版本-Unity版本-bundle_hash`。官方只替换 Bundle 而不提升其他版本号时，也会发布
+新的数据标签；旧的 `文档版本-Unity版本` 标签仍可被插件读取。
+
 ## 四、安全预览的边界
 
 当前分支会在本地处理角色、皮肤、称号、装扮、培养、背包和活动等可能引用伪数据的写入
