@@ -245,13 +245,13 @@ tail -f logs/proxy.log | grep -E 'fetchInfo|fetchCharacterInfo|modify|安全停�
 
 本地完整备份：
 
-- `雀魂插件备份/MajsoulMax-full-2026-08-12-title-assets.bundle`
-- `雀魂插件备份/MajsoulData-full-2026-08-12-title-assets.bundle`
+- `雀魂插件备份/MajsoulMax-full-2026-08-20-bundle-release.bundle`
+- `雀魂插件备份/MajsoulData-full-2026-08-20-bundle-release.bundle`
 
 从 bundle 恢复示例：
 
 ```zsh
-git clone "/Users/raybourne/Documents/娱乐/雀魂插件备份/MajsoulMax-full-2026-08-12-title-assets.bundle" MajsoulMax-restored
+git clone "/Users/raybourne/Documents/娱乐/雀魂插件备份/MajsoulMax-full-2026-08-20-bundle-release.bundle" MajsoulMax-restored
 ```
 
 本地私有配置、日志、Chrome 缓存和登录状态已被 `.gitignore` 排除，不会随 Git 推送。
