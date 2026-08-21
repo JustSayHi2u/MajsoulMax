@@ -151,9 +151,14 @@ tail -f logs/proxy.log | grep -E 'fetchInfo|fetchCharacterInfo|modify'
 每次启动会检查自维护的 `JustSayHi2u/MajsoulData` 最新 Release。下载内容会经过 GitHub 提供的
 SHA-256 校验、protobuf 描述符解析和配置字段校验，再以原子方式替换，避免半下载文件
 破坏启动。还会对比雀魂线上的 Unity `productVersion` 和 `bundle_hash.txt`。
-官方更新后如果 MajsoulData 尚未发布匹配快照，严格新鲜度检查会停止 mod；等其
-自动任务生成新 Release 后，再次启动即可下载新角色/皮肤清单和新版协议。实际图片、
+官方更新后如果 MajsoulData 尚未发布匹配快照，启动器会主动触发（本机 GitHub CLI
+已登录或配置 Token 时）并等待数据流水线，默认最多 30 分钟、每 45 秒检查一次；匹配
+Release 发布后会自动下载、重建清单并继续启动，不需要再次执行命令。每 15 分钟运行的
+轻量定时检查负责在无法主动触发时兜底。只有流水线失败或超时才会安全停止。实际图片、
 Spine 与音频仍由新版游戏客户端从官方 CDN 获取，不需要放进本仓库。
+
+macOS 与 Windows 启动器默认会给自动更新预留 2100 秒；可用
+`MAJSOULMAX_STARTUP_TIMEOUT` 调整，但不建议缩短到 `update_wait_seconds` 以下。
 
 本分支已经将 `MajsoulData` Fork 到 `JustSayHi2u/MajsoulData` 并启用定时工作流，
 默认直接使用这份自维护数据。更新器没有锁死账号，排障时仍可临时切换到其他仓库：

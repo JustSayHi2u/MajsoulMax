@@ -12,12 +12,17 @@ CHROME_LOG="$LOG_DIR/chrome.log"
 CHROME_PROFILE="$RUNTIME_DIR/chrome-profile"
 PROXY_HOST=${MAJSOULMAX_HOST:-127.0.0.1}
 PROXY_PORT=${MAJSOULMAX_PORT:-23410}
+STARTUP_TIMEOUT=${MAJSOULMAX_STARTUP_TIMEOUT:-2100}
 GAME_URL=${MAJSOULMAX_GAME_URL:-https://game.maj-soul.com/1/}
 CHROME_APP=${MAJSOULMAX_CHROME_APP:-/Applications/Google Chrome.app}
 CHROME_BIN="$CHROME_APP/Contents/MacOS/Google Chrome"
 
 if [[ $(uname -s) != Darwin ]]; then
   print -u2 -- "此启动器仅用于 macOS。"
+  exit 1
+fi
+if [[ "$STARTUP_TIMEOUT" != <-> ]] || (( STARTUP_TIMEOUT <= 0 )); then
+  print -u2 -- "MAJSOULMAX_STARTUP_TIMEOUT 必须是大于 0 的整数秒数。"
   exit 1
 fi
 if [[ ! -x "$PYTHON_BIN" ]]; then
@@ -61,7 +66,8 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 ready=false
-for _ in {1..120}; do
+startup_deadline=$((SECONDS + STARTUP_TIMEOUT))
+while (( SECONDS < startup_deadline )); do
   if ! kill -0 "$proxy_pid" 2>/dev/null; then
     print -u2 -- "代理启动失败，日志如下："
     tail -n 60 "$PROXY_LOG" >&2
@@ -71,10 +77,10 @@ for _ in {1..120}; do
     ready=true
     break
   fi
-  sleep 0.25
+  sleep 1
 done
 if [[ "$ready" != true ]]; then
-  print -u2 -- "代理在 30 秒内未就绪，请检查 $PROXY_LOG"
+  print -u2 -- "代理在 ${STARTUP_TIMEOUT} 秒内未就绪，请检查 $PROXY_LOG"
   exit 1
 fi
 

@@ -61,16 +61,19 @@ lsof -nP -iTCP:23410 -sTCP:LISTEN
 1. 检查 `JustSayHi2u/MajsoulData` 最新 Release；
 2. 校验并下载新的 `max_data.yaml` 和 `liqi.desc`；
 3. 对比官方 Unity `productVersion` 和 AssetBundle Hash；
-4. 一致才启动 mod，不一致则安全停止。
+4. 如果官方更新快于 Release，尝试通过已登录的 GitHub CLI/Token 主动触发数据流水线；
+5. 最多等待 30 分钟并自动轮询，拿到匹配 Release 后重建清单并继续启动；
+6. 只有流水线失败或等待超时才安全停止，始终不会用旧数据绕过校验。
 
-自维护流水线每四小时检查一次官方资源：
+自维护流水线每 15 分钟做一次轻量哈希检查；只有发现变化时才运行完整提取与审计：
 
 - [MajsoulData Actions](https://github.com/JustSayHi2u/MajsoulData/actions)
 - [MajsoulData Releases](https://github.com/JustSayHi2u/MajsoulData/releases)
 
-游戏刚更新、流水线尚未完成时，日志会显示“安全停止”或“线上资源已更新”。不要关闭
-`strict_freshness`，等待新 Release 发布后再启动即可。新增角色、皮肤、语音通常可以
-自动提取；如果官方大改协议、AssetBundle 或加密方式，则需要更新提取代码。
+游戏刚更新时，日志会显示“正在等待自动流水线生成安全数据”，正常情况下无需退出或
+再次执行启动命令。不要关闭 `strict_freshness`。新增角色、皮肤、语音通常可以自动
+提取；如果官方大改协议、AssetBundle 或加密方式，自动流程会超时并安全停止，此时才
+需要人工更新提取代码。
 
 GitHub 可能暂停长期没有仓库活动的定时工作流。如果发现数周没有运行记录，进入 Actions
 页面重新启用并手动执行一次 `Data Update`。
@@ -89,6 +92,9 @@ plugin_enable:
 liqi:
   auto_update: true
   strict_freshness: true
+  update_wait_seconds: 1800
+  update_poll_seconds: 45
+  trigger_data_workflow: true
   github_token: ''
 ```
 
@@ -99,6 +105,9 @@ liqi:
 | `replace` | 按 URL 替换本地静态资源 | `false` |
 | `auto_update` | 启动时检查数据 Release | `true` |
 | `strict_freshness` | 数据与官方版本不一致时拒绝启动 | `true` |
+| `update_wait_seconds` | 官方热更新后等待安全 Release 的最长时间 | `1800` |
+| `update_poll_seconds` | 等待期间检查 Release 的间隔 | `45` |
+| `trigger_data_workflow` | 有 GitHub CLI/Token 时主动触发数据流水线 | `true` |
 | `github_token` | GitHub API 令牌 | 保持空白 |
 
 不要手动修改 `liqi_version`。它会在资源校验和安装成功后自动更新。

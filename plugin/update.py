@@ -2,7 +2,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import subprocess
 import tempfile
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -24,6 +27,8 @@ LIQI_FILES = {
 TITLE_CATALOG_FILE = ROOT / "config" / "title_catalog.json"
 ITEM_CATALOG_FILE = ROOT / "config" / "item_catalog.json"
 RESOURCE_CATALOG_SCHEMA = 3
+DEFAULT_UPDATE_WAIT_SECONDS = 30 * 60
+DEFAULT_UPDATE_POLL_SECONDS = 45
 # 国服资源表使用固定 UTC+8 时间。使用固定偏移而不是系统 IANA 时区库，
 # 避免精简版 Windows Python 缺少 tzdata 时在导入阶段失败。
 CLIENT_TIMEZONE = timezone(timedelta(hours=8), name="Asia/Shanghai")
@@ -497,6 +502,110 @@ def verify_live_freshness(version: str, token: str = "") -> dict:
         live["bundle_hash"],
     )
     return live
+
+
+def _trigger_data_update(repository: str, token: str = "") -> bool:
+    """尽力触发自维护数据流水线；无权限时由定时任务兜底。"""
+    if token:
+        response = requests.post(
+            f"https://api.github.com/repos/{repository}/actions/workflows/"
+            "update.yml/dispatches",
+            timeout=15,
+            headers=_auth_headers(token),
+            json={"ref": "main"},
+        )
+        if response.status_code == 204:
+            logger.success("已触发 MajsoulData 更新流水线")
+            return True
+        logger.warning(
+            "无法通过 GitHub API 触发数据流水线：HTTP {}",
+            response.status_code,
+        )
+        return False
+
+    gh = shutil.which("gh")
+    if gh is None:
+        logger.warning("未找到 GitHub CLI，将等待 MajsoulData 定时流水线")
+        return False
+    try:
+        result = subprocess.run(
+            [
+                gh,
+                "workflow",
+                "run",
+                "Data Update",
+                "-R",
+                repository,
+                "--ref",
+                "main",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        logger.warning("触发 MajsoulData 更新流水线失败：{}", error)
+        return False
+    if result.returncode == 0:
+        logger.success("已通过 GitHub CLI 触发 MajsoulData 更新流水线")
+        return True
+    detail = (result.stderr or result.stdout).strip()
+    logger.warning("GitHub CLI 无法触发数据流水线：{}", detail or result.returncode)
+    return False
+
+
+def wait_for_fresh_release(
+    liqi_version: str,
+    token: str = "",
+    *,
+    wait_seconds: int = DEFAULT_UPDATE_WAIT_SECONDS,
+    poll_seconds: int = DEFAULT_UPDATE_POLL_SECONDS,
+    trigger_workflow: bool = True,
+) -> str:
+    """等待与官方当前 Bundle 一致的 Release，匹配后才原子安装。"""
+    if wait_seconds <= 0 or poll_seconds <= 0:
+        raise ValueError("自动更新等待与轮询秒数必须大于 0")
+    repository = _data_repository()
+    if trigger_workflow:
+        _trigger_data_update(repository, token)
+
+    deadline = time.monotonic() + wait_seconds
+    last_error: Exception | None = None
+    last_version = ""
+    while True:
+        candidate = ""
+        try:
+            release = _latest_release(repository, token).json()
+            candidate = release["tag_name"]
+            metadata = _release_metadata(candidate, token)
+            live = _live_client_metadata(metadata)
+            _assert_matching_client(metadata, live)
+            if candidate != liqi_version or not _installed_assets_match_release(release):
+                _install_assets(_download_assets(release, token))
+            logger.success(
+                "自动更新已跟上官方资源：{} Bundle={}",
+                candidate,
+                live["bundle_hash"],
+            )
+            return candidate
+        except Exception as error:
+            last_error = error
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise StaleDataError(
+                f"等待 MajsoulData 新 Release 超时（{wait_seconds} 秒）：{last_error}"
+            ) from last_error
+        if candidate:
+            if candidate != last_version:
+                logger.warning("最新数据 Release {} 尚未匹配官方资源", candidate)
+                last_version = candidate
+        logger.warning(
+            "官方刚更新，正在等待自动流水线生成安全数据……剩余约 {} 秒",
+            max(1, int(remaining)),
+        )
+        time.sleep(min(float(poll_seconds), remaining))
 
 
 def _download_assets(release: dict, token: str) -> dict[str, bytes]:

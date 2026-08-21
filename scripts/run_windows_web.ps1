@@ -17,12 +17,16 @@ $ProxyErrorLog = Join-Path $LogDir "proxy-error.log"
 $ChromeProfile = Join-Path $RuntimeDir "chrome-profile-windows"
 $ProxyHost = if ($env:MAJSOULMAX_HOST) { $env:MAJSOULMAX_HOST } else { "127.0.0.1" }
 $ProxyPort = if ($env:MAJSOULMAX_PORT) { [int]$env:MAJSOULMAX_PORT } else { 23410 }
+$StartupTimeoutSeconds = if ($env:MAJSOULMAX_STARTUP_TIMEOUT) { [int]$env:MAJSOULMAX_STARTUP_TIMEOUT } else { 2100 }
 $GameUrl = if ($env:MAJSOULMAX_GAME_URL) { $env:MAJSOULMAX_GAME_URL } else { "https://game.maj-soul.com/1/" }
 $StartedProxy = $false
 $ProxyProcess = $null
 
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
     throw "此启动器仅用于 Windows。"
+}
+if ($StartupTimeoutSeconds -le 0) {
+    throw "MAJSOULMAX_STARTUP_TIMEOUT 必须是大于 0 的整数秒数。"
 }
 
 function Find-Chrome {
@@ -132,7 +136,8 @@ try {
     }
 
     $Ready = $false
-    for ($Attempt = 0; $Attempt -lt 120; $Attempt++) {
+    $StartupDeadline = [DateTime]::UtcNow.AddSeconds($StartupTimeoutSeconds)
+    while ([DateTime]::UtcNow -lt $StartupDeadline) {
         $ProxyProcess.Refresh()
         if ($ProxyProcess.HasExited) {
             $Tail = if (Test-Path -LiteralPath $ProxyErrorLog) { (Get-Content -LiteralPath $ProxyErrorLog -Tail 60) -join [Environment]::NewLine } else { "" }
@@ -142,10 +147,10 @@ try {
             $Ready = $true
             break
         }
-        Start-Sleep -Milliseconds 250
+        Start-Sleep -Seconds 1
     }
     if (-not $Ready) {
-        throw "代理在 30 秒内未就绪，请检查 $ProxyLog 和 $ProxyErrorLog"
+        throw "代理在 $StartupTimeoutSeconds 秒内未就绪，请检查 $ProxyLog 和 $ProxyErrorLog"
     }
 
     $CaCertificate = Join-Path $env:USERPROFILE ".mitmproxy\mitmproxy-ca-cert.pem"

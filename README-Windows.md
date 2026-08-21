@@ -79,9 +79,13 @@ mitmproxy 首次启动会在 `%USERPROFILE%\.mitmproxy` 生成本机 CA。启动
 1. 检查 `JustSayHi2u/MajsoulData` 最新 Release；
 2. 校验并下载 `max_data.yaml` 与 `liqi.desc`；
 3. 对比官方客户端版本和 AssetBundle Hash；
-4. 数据不一致时安全停止，等待数据流水线跟进。
+4. 数据不一致时主动触发可用的数据流水线，并最多等待 30 分钟；
+5. 匹配 Release 发布后自动继续，只有失败或超时才安全停止。
 
-不要为绕过刚更新后的等待而关闭 `strict_freshness`。需要离线排障时可运行：
+定时监控每 15 分钟检查一次官方哈希；安装并登录 GitHub CLI 后，启动器还可以立即触发
+自维护流水线。启动器本身默认等待代理 2100 秒，可用环境变量
+`MAJSOULMAX_STARTUP_TIMEOUT` 调整。不要为绕过刚更新后的等待而关闭
+`strict_freshness`。需要离线排障时可运行：
 
 ```powershell
 .\scripts\run_windows_web.ps1 -Offline

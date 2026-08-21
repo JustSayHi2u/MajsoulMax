@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)
 
 UPSTREAM_VERSION = "v2026.07.07"
-VERSION = "v2026.08.21-modern.17"
+VERSION = "v2026.08.21-modern.18"
 DEFAULT_LIQI_VERSION = "0.16.257-4.0.45"
 
 logger.remove()
@@ -54,6 +54,9 @@ plugin_enable:
 liqi:
   auto_update: true
   strict_freshness: true
+  update_wait_seconds: 1800 # 官方热更新后等待自动数据流水线，默认 30 分钟
+  update_poll_seconds: 45 # 等待期间检查新 Release 的间隔
+  trigger_data_workflow: true # 有 GitHub CLI/Token 时主动触发自维护流水线
   github_token: ''
   liqi_version: '{DEFAULT_LIQI_VERSION}'
 """
@@ -69,36 +72,60 @@ except Exception as error:
 
 if SETTINGS["liqi"]["auto_update"] and os.getenv("MAJSOULMAX_OFFLINE") != "1":
     logger.info("正在检查协议与资源数据更新……")
+    token = SETTINGS["liqi"]["github_token"]
     SETTINGS["liqi"]["liqi_version"] = update.update(
         max_version=UPSTREAM_VERSION,
         liqi_version=SETTINGS["liqi"]["liqi_version"],
-        token=SETTINGS["liqi"]["github_token"],
+        token=token,
     )
     if SETTINGS["plugin_enable"]["mod"]:
+        if SETTINGS["liqi"]["strict_freshness"]:
+            try:
+                update.verify_live_freshness(
+                    SETTINGS["liqi"]["liqi_version"],
+                    token,
+                )
+            except update.StaleDataError as error:
+                logger.warning("{}", error)
+                logger.warning("启动器将自动等待新数据，不需要手动修改配置或关闭安全校验")
+                try:
+                    SETTINGS["liqi"]["liqi_version"] = update.wait_for_fresh_release(
+                        SETTINGS["liqi"]["liqi_version"],
+                        token,
+                        wait_seconds=int(SETTINGS["liqi"]["update_wait_seconds"]),
+                        poll_seconds=int(SETTINGS["liqi"]["update_poll_seconds"]),
+                        trigger_workflow=bool(
+                            SETTINGS["liqi"]["trigger_data_workflow"]
+                        ),
+                    )
+                    update.verify_live_freshness(
+                        SETTINGS["liqi"]["liqi_version"],
+                        token,
+                    )
+                except Exception as recovery_error:
+                    logger.critical(
+                        "安全停止：自动数据更新未能在限定时间内完成：{}",
+                        recovery_error,
+                    )
+                    raise SystemExit(2) from recovery_error
+            except Exception as error:
+                logger.critical(
+                    "安全停止：无法确认本地解锁数据与官方最新资源一致：{}",
+                    error,
+                )
+                raise SystemExit(2) from error
         try:
             update.ensure_title_catalog(
                 SETTINGS["liqi"]["liqi_version"],
-                SETTINGS["liqi"]["github_token"],
+                token,
             )
             update.ensure_item_catalog(
                 SETTINGS["liqi"]["liqi_version"],
-                SETTINGS["liqi"]["github_token"],
+                token,
             )
         except Exception as error:
             logger.critical(
                 "安全停止：无法确认当前区服可用的称号/装扮图片资源：{}",
-                error,
-            )
-            raise SystemExit(2) from error
-    if SETTINGS["plugin_enable"]["mod"] and SETTINGS["liqi"]["strict_freshness"]:
-        try:
-            update.verify_live_freshness(
-                SETTINGS["liqi"]["liqi_version"],
-                SETTINGS["liqi"]["github_token"],
-            )
-        except Exception as error:
-            logger.critical(
-                "安全停止：无法确认本地解锁数据与官方最新资源一致：{}",
                 error,
             )
             raise SystemExit(2) from error

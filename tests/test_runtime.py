@@ -39,6 +39,7 @@ def rpc_frame(kind: liqi_new.MsgType, message_id: int, method: str, payload) -> 
 class RuntimeTests(unittest.TestCase):
     def test_windows_launcher_uses_scoped_pac_and_spki_without_root_import(self):
         launcher = (ROOT / "scripts" / "run_windows_web.ps1").read_text(encoding="utf-8")
+        mac_launcher = (ROOT / "scripts" / "run_macos_web.sh").read_text(encoding="utf-8")
         powershell_scripts = list((ROOT / "scripts").glob("*windows*.ps1"))
         windows_scripts = "\n".join(
             path.read_text(encoding="utf-8")
@@ -50,6 +51,10 @@ class RuntimeTests(unittest.TestCase):
                 self.assertTrue(path.read_bytes().startswith(b"\xef\xbb\xbf"))
         self.assertIn("--proxy-pac-url=", launcher)
         self.assertIn("--ignore-certificate-errors-spki-list=", launcher)
+        self.assertIn("MAJSOULMAX_STARTUP_TIMEOUT", launcher)
+        self.assertIn("2100", launcher)
+        self.assertIn("MAJSOULMAX_STARTUP_TIMEOUT", mac_launcher)
+        self.assertIn("2100", mac_launcher)
         self.assertNotIn('"--ignore-certificate-errors",', launcher)
         self.assertNotIn("Import-Certificate", windows_scripts)
         self.assertNotIn("ProxySettingsPerUser", windows_scripts)
@@ -145,6 +150,77 @@ class RuntimeTests(unittest.TestCase):
                 installed,
                 {"product_version": "4.0.46", "bundle_hash": "new"},
             )
+
+    def test_stale_bundle_waits_for_matching_release_before_installing(self):
+        stale_release = mock.Mock()
+        stale_release.json.return_value = {"tag_name": "stale", "assets": []}
+        fresh_release = mock.Mock()
+        fresh_release.json.return_value = {"tag_name": "fresh", "assets": []}
+        stale_metadata = {
+            "product_version": "4.0.46",
+            "bundle_hash": "old",
+        }
+        fresh_metadata = {
+            "product_version": "4.0.46",
+            "bundle_hash": "new",
+        }
+        live = {"product_version": "4.0.46", "bundle_hash": "new"}
+
+        with (
+            mock.patch.object(update, "_trigger_data_update", return_value=True) as trigger,
+            mock.patch.object(
+                update,
+                "_latest_release",
+                side_effect=[stale_release, fresh_release],
+            ),
+            mock.patch.object(
+                update,
+                "_release_metadata",
+                side_effect=[stale_metadata, fresh_metadata],
+            ),
+            mock.patch.object(update, "_live_client_metadata", return_value=live),
+            mock.patch.object(update, "_download_assets", return_value={}) as download,
+            mock.patch.object(update, "_install_assets") as install,
+            mock.patch.object(update.time, "monotonic", side_effect=[0, 1]),
+            mock.patch.object(update.time, "sleep") as sleep,
+        ):
+            version = update.wait_for_fresh_release(
+                "stale",
+                wait_seconds=60,
+                poll_seconds=5,
+            )
+
+        self.assertEqual(version, "fresh")
+        trigger.assert_called_once_with("JustSayHi2u/MajsoulData", "")
+        sleep.assert_called_once_with(5.0)
+        download.assert_called_once_with(fresh_release.json.return_value, "")
+        install.assert_called_once_with({})
+
+    def test_stale_bundle_wait_times_out_without_bypassing_freshness(self):
+        release = mock.Mock()
+        release.json.return_value = {"tag_name": "stale", "assets": []}
+        stale_metadata = {
+            "product_version": "4.0.46",
+            "bundle_hash": "old",
+        }
+        live = {"product_version": "4.0.46", "bundle_hash": "new"}
+
+        with (
+            mock.patch.object(update, "_trigger_data_update", return_value=False),
+            mock.patch.object(update, "_latest_release", return_value=release),
+            mock.patch.object(update, "_release_metadata", return_value=stale_metadata),
+            mock.patch.object(update, "_live_client_metadata", return_value=live),
+            mock.patch.object(update.time, "monotonic", side_effect=[0, 61]),
+            mock.patch.object(update.time, "sleep") as sleep,
+        ):
+            with self.assertRaisesRegex(update.StaleDataError, "等待 MajsoulData"):
+                update.wait_for_fresh_release(
+                    "stale",
+                    wait_seconds=60,
+                    poll_seconds=5,
+                )
+
+        sleep.assert_not_called()
 
     def test_release_metadata_accepts_bundle_addressed_and_legacy_tags(self):
         metadata = {
