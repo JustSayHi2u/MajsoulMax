@@ -111,7 +111,7 @@ config:
   character: 200001  # 当前看板娘
   characters: {}  # 各角色使用的皮肤
   nickname: '' # 旧版昵称字段；安全预览强制留空
-  local_display: # 只修改登录/牌桌入场的本机显示；个人资料和结算保持真实
+  local_display: # 昵称可改登录显示；段位只改已入桌后的本机显示
     nickname: '' # 留空显示真实昵称
     rank_4p: # 四麻段位；id=0 保留真实段位，例如雀豪三星为 10403
       id: 0
@@ -211,7 +211,7 @@ config:
             normalized[key] = {'id': rank_id, 'score': score}
         config['local_display'] = normalized
 
-    def ApplyLocalDisplay(self, record):
+    def ApplyLocalDisplay(self, record, *, include_rank=True):
         """只改已收到的本地 protobuf 对象；调用方负责限定为本人。"""
         if not self.preview_only:
             return
@@ -219,6 +219,8 @@ config:
         fields = record.DESCRIPTOR.fields_by_name
         if display['nickname'] and 'nickname' in fields:
             record.nickname = display['nickname']
+        if not include_rank:
+            return
         for config_key, field_name in (
             ('rank_4p', 'level'),
             ('rank_3p', 'level3'),
@@ -764,7 +766,10 @@ config:
                         data.account.loading_image.extend(
                             self.settings['config']['loading_image'])
                         data.account.verified = self.settings['config']['verified']
-                        self.ApplyLocalDisplay(data.account)
+                        # 登录 account.level/level3 也是客户端判断匹配场
+                        # 资格的数据源。这里只改昵称，段位必须保留
+                        # 服务器真值，否则会出现大厅显示与实际准入不一致。
+                        self.ApplyLocalDisplay(data.account, include_rank=False)
                     case '.lq.Lobby.createRoom':  # 友人房 创建房间
                         modify = True
                         data = liqi_pb2.ResCreateRoom()

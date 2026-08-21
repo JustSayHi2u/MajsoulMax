@@ -478,7 +478,7 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(frame.content, frame_bytes)
                 self.assertIsNone(plugin.protected_request_identity(frame))
 
-    def test_local_display_changes_only_inbound_login_response(self):
+    def test_login_keeps_real_rank_for_matchmaking_eligibility(self):
         save_settings = mock.patch.object(mod.mod, "SaveSettings")
         save_settings.start()
         self.addCleanup(save_settings.stop)
@@ -524,8 +524,8 @@ class RuntimeTests(unittest.TestCase):
         envelope.ParseFromString(modified_frame[3:])
         account = liqi_pb2.ResLogin.FromString(envelope.data).account
         self.assertEqual(account.nickname, "本地大厅名")
-        self.assertEqual((account.level.id, account.level.score), (10502, 3456))
-        self.assertEqual((account.level3.id, account.level3.score), (20303, 987))
+        self.assertEqual((account.level.id, account.level.score), (10101, 10))
+        self.assertEqual((account.level3.id, account.level3.score), (20101, 10))
 
     def test_preview_preserves_real_settlement_but_masks_character_affinity(self):
         save_settings = mock.patch.object(mod.mod, "SaveSettings")

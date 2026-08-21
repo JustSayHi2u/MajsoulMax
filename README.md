@@ -359,7 +359,7 @@ config:
   character: 200001  # 当前看板娘
   characters: {}  # 各角色使用的皮肤
   nickname: '' # 旧版昵称字段；modern 安全预览强制留空
-  local_display: # 只改登录/牌桌入场的本机显示；个人资料和结算保持真实
+  local_display: # 昵称可改大厅显示；段位只改已入桌后的本机显示
     nickname: '' # 留空保留真实昵称
     rank_4p: {id: 0, score: 0} # 四麻；雀豪三星示例 id=10403
     rank_3p: {id: 0, score: 0} # 三麻；雀豪三星示例 id=20403
