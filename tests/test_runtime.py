@@ -1,6 +1,7 @@
 import json
 import base64
 import hashlib
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -216,6 +217,92 @@ class RuntimeTests(unittest.TestCase):
             [305007],
         )
 
+    def test_item_catalog_excludes_explicit_and_time_expired_records(self):
+        items = [
+            {
+                "id": 305011,
+                "category": 5,
+                "type": 3,
+                "icon": "deco/hand/cat.jpg",
+                "item_expire": None,
+                "name": {"chs": "橘猫爪"},
+            },
+            {
+                "id": 30990016,
+                "category": 5,
+                "type": 3,
+                "icon": "deco/hand/legacy.jpg",
+                "item_expire": None,
+                "name": {"chs": "手-赤麟(已过期)"},
+            },
+            {
+                "id": 305712,
+                "category": 5,
+                "type": 7,
+                "icon": "deco/mjpai/rml.jpg",
+                "item_expire": "2023-06-01 00:00:00",
+                "name": {"chs": "牌背-RML联赛"},
+            },
+        ]
+        localized_images = {
+            "items": [
+                {"filepath": "deco/hand/cat.jpg"},
+                {"filepath": "deco/hand/legacy.jpg"},
+                {"filepath": "deco/mjpai/rml.jpg"},
+            ]
+        }
+        now = datetime(2026, 8, 21, tzinfo=timezone(timedelta(hours=8)))
+
+        usable, excluded = update._usable_decoration_records(
+            items,
+            localized_images,
+            now=now,
+        )
+
+        self.assertEqual([item["id"] for item in usable], [305011])
+        self.assertEqual(excluded["expired_placeholder"], [30990016])
+        self.assertEqual(excluded["expired_time"], [305712])
+
+    def test_item_catalog_cache_expires_without_a_game_version_change(self):
+        cached = {
+            "schema": update.RESOURCE_CATALOG_SCHEMA,
+            "version": "same-version",
+            "item": [305007],
+            "next_expiry": "2026-08-20T00:00:00+08:00",
+        }
+        generated = {
+            "schema": update.RESOURCE_CATALOG_SCHEMA,
+            "version": "same-version",
+            "issuer": "chs_t",
+            "item": [305008],
+            "item_type": {"305008": 1},
+            "excluded": {},
+            "generated_at": "2026-08-21T00:00:00+08:00",
+            "next_expiry": None,
+            "source_count": 1,
+        }
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            catalog_file = root / "item_catalog.json"
+            max_data_file = root / "max_data.yaml"
+            catalog_file.write_text(json.dumps(cached), encoding="utf-8")
+            max_data_file.write_text("item:\n- 305008\n", encoding="utf-8")
+            with (
+                mock.patch.object(update, "ITEM_CATALOG_FILE", catalog_file),
+                mock.patch.dict(
+                    update.LIQI_FILES,
+                    {"max_data.yaml": max_data_file},
+                ),
+                mock.patch.object(
+                    update,
+                    "_download_item_catalog",
+                    return_value=generated,
+                ),
+            ):
+                catalog = update.ensure_item_catalog("same-version")
+
+        self.assertEqual(catalog["item"], [305008])
+
     def test_item_catalog_deduplicates_only_portrait_frame_visuals(self):
         items = [
             {
@@ -278,6 +365,8 @@ class RuntimeTests(unittest.TestCase):
         self.assertNotIn(305314, plugin.max_data["item"])
         self.assertNotIn(309991, plugin.max_data["item"])
         self.assertNotIn(30580025, plugin.max_data["item"])
+        self.assertNotIn(305712, plugin.max_data["item"])
+        self.assertNotIn(305813, plugin.max_data["item"])
 
         plugin.settings["config"]["views"] = {
             0: [

@@ -187,8 +187,21 @@ config:
 - `config/max_data.yaml`：角色、皮肤、装扮、物品和语音等官方 ID；
 - `config/title_catalog.json`：与当前数据版本及区服绑定、确认存在图片资源的称号 ID；
 - `config/item_catalog.json`：与当前数据版本及区服绑定、确认存在图片资源的装扮 ID，
-  用于排除已过期的空条目、其他区服残留，并合并视觉相同的历届赛事头像框；
+  用于排除官方明确标记“已过期”的墓碑、已超过 `item_expire` 的限时条目、
+  其他区服/缺图残留，并合并视觉相同的历届赛事头像框。文件中的 `excluded`
+  保留每种排除原因和 ID，方便复查；
 - `proto/liqi.desc`：当前 Liqi protobuf 协议描述符。
+
+需要对官方当前 AssetBundle 做完整复查时，在同级 `MajsoulData` 仓库运行：
+
+```zsh
+cd "/Users/raybourne/Documents/娱乐/MajsoulData"
+.venv/bin/python scripts/audit_resources.py
+```
+
+该审计会检查角色与皮肤的 Bundle 依赖、当前区服称号/装扮/加载图的实际图片、
+装扮动画资源、音乐表和角色语音表引用；发现剩余的缺失依赖时以非零状态退出。
+`MajsoulData` 的 GitHub Actions 也会在每次更新后自动运行它。
 
 MajsoulData 的新 Release 标签格式为
 `文档版本-Unity版本-bundle_hash`。官方只替换 Bundle 而不提升其他版本号时，也会发布

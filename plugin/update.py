@@ -3,9 +3,11 @@ import json
 import os
 import re
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
+from zoneinfo import ZoneInfo
 
 import requests
 from google.protobuf import descriptor_pb2, descriptor_pool
@@ -22,6 +24,15 @@ LIQI_FILES = {
 }
 TITLE_CATALOG_FILE = ROOT / "config" / "title_catalog.json"
 ITEM_CATALOG_FILE = ROOT / "config" / "item_catalog.json"
+RESOURCE_CATALOG_SCHEMA = 3
+CLIENT_TIMEZONE = ZoneInfo("Asia/Shanghai")
+EXPIRED_NAME_MARKERS = (
+    "已过期",
+    "已過期",
+    "expired",
+    "期限切れ",
+    "만료",
+)
 
 
 class StaleDataError(RuntimeError):
@@ -101,6 +112,84 @@ def _title_ids_with_local_assets(titles: list[dict], localized_images: dict) -> 
     return _ids_with_local_assets(titles, localized_images)
 
 
+def _has_expired_name(record: dict) -> bool:
+    """识别官方表中仍保留、但明确标记已过期的墓碑记录。"""
+    names = record.get("name")
+    if not isinstance(names, dict):
+        return False
+    return any(
+        marker in str(value).lower()
+        for value in names.values()
+        for marker in EXPIRED_NAME_MARKERS
+    )
+
+
+def _parse_client_datetime(value: str) -> datetime:
+    """官方表中无时区时间按国服时区解释。"""
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=CLIENT_TIMEZONE)
+    return parsed.astimezone(CLIENT_TIMEZONE)
+
+
+def _is_past_item_expiry(item: dict, now: datetime | None = None) -> bool:
+    value = item.get("item_expire")
+    if not isinstance(value, str) or not value.strip():
+        return False
+    reference = now or datetime.now(CLIENT_TIMEZONE)
+    if reference.tzinfo is None:
+        reference = reference.replace(tzinfo=CLIENT_TIMEZONE)
+    return _parse_client_datetime(value) <= reference.astimezone(CLIENT_TIMEZONE)
+
+
+def _usable_decoration_records(
+    items: list[dict],
+    localized_images: dict,
+    *,
+    now: datetime | None = None,
+) -> tuple[list[dict], dict[str, list[int]]]:
+    """返回当前区服真正可展示的装扮及可审计的排除原因。"""
+    localized = localized_images.get("items")
+    if not isinstance(localized, list):
+        raise ValueError("localizedImg 缺少 items")
+    asset_paths = {
+        _normalized_asset_path(item["filepath"])
+        for item in localized
+        if isinstance(item, dict) and isinstance(item.get("filepath"), str)
+    }
+    excluded: dict[str, list[int]] = {
+        "expired_placeholder": [],
+        "expired_time": [],
+        "missing_current_issuer_icon": [],
+        "duplicate_portrait_frame": [],
+    }
+    candidates = []
+    for item in items:
+        if not isinstance(item, dict) or item.get("category") != 5:
+            continue
+        item_id = item.get("id")
+        if not isinstance(item_id, int) or isinstance(item_id, bool):
+            continue
+        if _has_expired_name(item):
+            excluded["expired_placeholder"].append(item_id)
+            continue
+        if _is_past_item_expiry(item, now):
+            excluded["expired_time"].append(item_id)
+            continue
+        icon = item.get("icon")
+        if not isinstance(icon, str) or _normalized_asset_path(icon) not in asset_paths:
+            excluded["missing_current_issuer_icon"].append(item_id)
+            continue
+        candidates.append(item)
+
+    deduplicated = _deduplicate_head_frames(candidates)
+    kept_ids = {item["id"] for item in deduplicated}
+    excluded["duplicate_portrait_frame"] = [
+        item["id"] for item in candidates if item["id"] not in kept_ids
+    ]
+    return deduplicated, excluded
+
+
 def _deduplicate_head_frames(items: list[dict]) -> list[dict]:
     """同一头像框图片只保留一个稳定版本，避免赛事批次重复刷屏。"""
     preferred: dict[str, dict] = {}
@@ -133,13 +222,19 @@ def _deduplicate_head_frames(items: list[dict]) -> list[dict]:
     ]
 
 
-def _item_ids_with_local_assets(items: list[dict], localized_images: dict) -> list[int]:
+def _item_ids_with_local_assets(
+    items: list[dict],
+    localized_images: dict,
+    *,
+    now: datetime | None = None,
+) -> list[int]:
     """移除不可用资源并合并视觉完全相同的赛事头像框批次。"""
-    decorations = [
-        item for item in items if isinstance(item, dict) and item.get("category") == 5
-    ]
-    decorations = _deduplicate_head_frames(decorations)
-    return _ids_with_local_assets(decorations, localized_images)
+    decorations, _ = _usable_decoration_records(
+        items,
+        localized_images,
+        now=now,
+    )
+    return [item["id"] for item in decorations]
 
 
 def _download_title_catalog(version: str, token: str = "") -> dict:
@@ -222,10 +317,30 @@ def _download_item_catalog(version: str, token: str = "") -> dict:
     )
     if not isinstance(items, list):
         raise ValueError("item.json 格式无效")
+    now = datetime.now(CLIENT_TIMEZONE)
+    decorations, excluded = _usable_decoration_records(
+        items,
+        localized_images,
+        now=now,
+    )
+    future_expiries = sorted(
+        _parse_client_datetime(item["item_expire"])
+        for item in decorations
+        if isinstance(item.get("item_expire"), str)
+        and not _is_past_item_expiry(item, now)
+    )
     return {
+        "schema": RESOURCE_CATALOG_SCHEMA,
         "version": version,
         "issuer": issuer,
-        "item": _item_ids_with_local_assets(items, localized_images),
+        "item": [item["id"] for item in decorations],
+        "item_type": {str(item["id"]): item.get("type") for item in decorations},
+        "excluded": excluded,
+        "generated_at": now.isoformat(),
+        "next_expiry": future_expiries[0].isoformat() if future_expiries else None,
+        "source_count": sum(
+            isinstance(item, dict) and item.get("category") == 5 for item in items
+        ),
     }
 
 
@@ -235,11 +350,20 @@ def ensure_item_catalog(version: str, token: str = "") -> dict:
         cached = json.loads(ITEM_CATALOG_FILE.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         cached = None
+    next_expiry = None
+    if isinstance(cached, dict) and isinstance(cached.get("next_expiry"), str):
+        try:
+            next_expiry = _parse_client_datetime(cached["next_expiry"])
+        except ValueError:
+            next_expiry = None
+    cache_is_current = next_expiry is None or next_expiry > datetime.now(CLIENT_TIMEZONE)
     if (
         isinstance(cached, dict)
+        and cached.get("schema") == RESOURCE_CATALOG_SCHEMA
         and cached.get("version") == version
         and isinstance(cached.get("item"), list)
         and cached["item"]
+        and cache_is_current
     ):
         logger.success(
             "已载入区服装扮资源清单：issuer={} 可用装扮={} 个",
