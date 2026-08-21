@@ -198,6 +198,58 @@ class RuntimeTests(unittest.TestCase):
             [600001],
         )
 
+    def test_item_catalog_keeps_only_decorations_with_current_locale_icons(self):
+        items = [
+            {"id": 305007, "category": 5, "icon": "deco/effect/ron.jpg"},
+            {"id": 305214, "category": 5, "icon": None},
+            {"id": 30580025, "category": 5, "icon": "deco/kr/table.jpg"},
+            {"id": 999999, "category": 8, "icon": "deco/loading.jpg"},
+        ]
+        localized_images = {
+            "items": [
+                {"filepath": "deco\\effect\\ron.jpg", "fileType": 1},
+                {"filepath": "deco/loading.jpg", "fileType": 1},
+            ]
+        }
+        self.assertEqual(
+            update._item_ids_with_local_assets(items, localized_images),
+            [305007],
+        )
+
+    def test_runtime_item_catalog_excludes_expired_and_cross_locale_items(self):
+        save_settings = mock.patch.object(mod.mod, "SaveSettings")
+        save_settings.start()
+        self.addCleanup(save_settings.stop)
+        plugin = mod.mod("test")
+
+        self.assertIn(305007, plugin.max_data["item"])
+        self.assertIn(305010, plugin.max_data["item"])
+        self.assertNotIn(305214, plugin.max_data["item"])
+        self.assertNotIn(305314, plugin.max_data["item"])
+        self.assertNotIn(309991, plugin.max_data["item"])
+        self.assertNotIn(30580025, plugin.max_data["item"])
+
+        plugin.settings["config"]["views"] = {
+            0: [
+                {"slot": 1, "item_id": 305007, "type": 0, "item_id_list": []},
+                {"slot": 2, "item_id": 305214, "type": 0, "item_id_list": []},
+                {
+                    "slot": 3,
+                    "item_id": 0,
+                    "type": 1,
+                    "item_id_list": [305010, 305314],
+                },
+            ]
+        }
+        plugin._sanitize_local_views(set(plugin.max_data["item"]))
+        self.assertEqual(
+            plugin.settings["config"]["views"][0],
+            [
+                {"slot": 1, "item_id": 305007, "type": 0, "item_id_list": []},
+                {"slot": 3, "item_id": 0, "type": 1, "item_id_list": [305010]},
+            ],
+        )
+
     def test_runtime_title_catalog_excludes_known_cross_locale_titles(self):
         save_settings = mock.patch.object(mod.mod, "SaveSettings")
         save_settings.start()

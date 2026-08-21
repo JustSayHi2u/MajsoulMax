@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)
 
 UPSTREAM_VERSION = "v2026.07.07"
-VERSION = "v2026.08.20-modern.12"
+VERSION = "v2026.08.21-modern.13"
 DEFAULT_LIQI_VERSION = "0.16.257-4.0.45"
 
 logger.remove()
@@ -80,9 +80,13 @@ if SETTINGS["liqi"]["auto_update"] and os.getenv("MAJSOULMAX_OFFLINE") != "1":
                 SETTINGS["liqi"]["liqi_version"],
                 SETTINGS["liqi"]["github_token"],
             )
+            update.ensure_item_catalog(
+                SETTINGS["liqi"]["liqi_version"],
+                SETTINGS["liqi"]["github_token"],
+            )
         except Exception as error:
             logger.critical(
-                "安全停止：无法确认当前区服可用的称号图片资源：{}",
+                "安全停止：无法确认当前区服可用的称号/装扮图片资源：{}",
                 error,
             )
             raise SystemExit(2) from error

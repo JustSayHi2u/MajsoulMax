@@ -21,6 +21,7 @@ LIQI_FILES = {
     "liqi.desc": ROOT / "proto" / "liqi.desc",
 }
 TITLE_CATALOG_FILE = ROOT / "config" / "title_catalog.json"
+ITEM_CATALOG_FILE = ROOT / "config" / "item_catalog.json"
 
 
 class StaleDataError(RuntimeError):
@@ -67,8 +68,8 @@ def _normalized_asset_path(path: str) -> str:
     return path.replace("\\", "/").lstrip("/").lower()
 
 
-def _title_ids_with_local_assets(titles: list[dict], localized_images: dict) -> list[int]:
-    """只保留当前 issuer 的客户端资源包中确实存在图标的称号。"""
+def _ids_with_local_assets(records: list[dict], localized_images: dict) -> list[int]:
+    """只保留当前 issuer 的客户端资源包中确实存在图标的记录。"""
     items = localized_images.get("items")
     if not isinstance(items, list):
         raise ValueError("localizedImg 缺少 items")
@@ -77,22 +78,35 @@ def _title_ids_with_local_assets(titles: list[dict], localized_images: dict) -> 
         for item in items
         if isinstance(item, dict) and isinstance(item.get("filepath"), str)
     }
-    title_ids = []
-    for title in titles:
-        if not isinstance(title, dict):
+    record_ids = []
+    for record in records:
+        if not isinstance(record, dict):
             continue
-        title_id = title.get("id")
-        icon = title.get("icon")
+        record_id = record.get("id")
+        icon = record.get("icon")
         if (
-            isinstance(title_id, int)
-            and not isinstance(title_id, bool)
+            isinstance(record_id, int)
+            and not isinstance(record_id, bool)
             and isinstance(icon, str)
             and _normalized_asset_path(icon) in asset_paths
         ):
-            title_ids.append(title_id)
-    if not title_ids:
-        raise ValueError("当前区服称号资源清单为空")
-    return title_ids
+            record_ids.append(record_id)
+    if not record_ids:
+        raise ValueError("当前区服图片资源清单为空")
+    return record_ids
+
+
+def _title_ids_with_local_assets(titles: list[dict], localized_images: dict) -> list[int]:
+    """只保留当前 issuer 的客户端资源包中确实存在图标的称号。"""
+    return _ids_with_local_assets(titles, localized_images)
+
+
+def _item_ids_with_local_assets(items: list[dict], localized_images: dict) -> list[int]:
+    """移除无图片的过期墓碑条目和跨区装扮。"""
+    decorations = [
+        item for item in items if isinstance(item, dict) and item.get("category") == 5
+    ]
+    return _ids_with_local_assets(decorations, localized_images)
 
 
 def _download_title_catalog(version: str, token: str = "") -> dict:
@@ -154,6 +168,69 @@ def ensure_title_catalog(version: str, token: str = "") -> dict:
         "区服称号资源校验通过：issuer={} 可用称号={} 个",
         catalog["issuer"],
         len(catalog["title"]),
+    )
+    return catalog
+
+
+def _download_item_catalog(version: str, token: str = "") -> dict:
+    metadata = _release_metadata(version, token)
+    issuer = metadata["issuer"]
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", issuer):
+        raise ValueError(f"无效的客户端 issuer: {issuer!r}")
+    repository = _data_repository()
+    base_url = f"https://raw.githubusercontent.com/{repository}/{version}/data"
+    items = _get_json(
+        f"{base_url}/tables/item_definition/item.json", token=token, timeout=30
+    )
+    localized_images = _get_json(
+        f"{base_url}/client/docs/localizedImg_{issuer}.json",
+        token=token,
+        timeout=30,
+    )
+    if not isinstance(items, list):
+        raise ValueError("item.json 格式无效")
+    return {
+        "version": version,
+        "issuer": issuer,
+        "item": _item_ids_with_local_assets(items, localized_images),
+    }
+
+
+def ensure_item_catalog(version: str, token: str = "") -> dict:
+    """缓存与数据版本绑定的区服装扮白名单，移除过期墓碑与跨区资源。"""
+    try:
+        cached = json.loads(ITEM_CATALOG_FILE.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        cached = None
+    if (
+        isinstance(cached, dict)
+        and cached.get("version") == version
+        and isinstance(cached.get("item"), list)
+        and cached["item"]
+    ):
+        logger.success(
+            "已载入区服装扮资源清单：issuer={} 可用装扮={} 个",
+            cached.get("issuer", "unknown"),
+            len(cached["item"]),
+        )
+        return cached
+
+    catalog = _download_item_catalog(version, token)
+    installed = YAML(typ="safe").load(LIQI_FILES["max_data.yaml"].read_text(encoding="utf-8"))
+    installed_items = set((installed or {}).get("item") or [])
+    catalog["item"] = [
+        item_id for item_id in catalog["item"] if item_id in installed_items
+    ]
+    if not catalog["item"]:
+        raise ValueError("区服装扮清单与已安装 max_data.yaml 不匹配")
+    _atomic_write(
+        ITEM_CATALOG_FILE,
+        (json.dumps(catalog, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
+    )
+    logger.success(
+        "区服装扮资源校验通过：issuer={} 可用装扮={} 个",
+        catalog["issuer"],
+        len(catalog["item"]),
     )
     return catalog
 

@@ -183,6 +183,8 @@ config:
 
 - `config/max_data.yaml`：角色、皮肤、装扮、物品和语音等官方 ID；
 - `config/title_catalog.json`：与当前数据版本及区服绑定、确认存在图片资源的称号 ID；
+- `config/item_catalog.json`：与当前数据版本及区服绑定、确认存在图片资源的装扮 ID，
+  用于排除已过期的空条目和其他区服残留；
 - `proto/liqi.desc`：当前 Liqi protobuf 协议描述符。
 
 MajsoulData 的新 Release 标签格式为

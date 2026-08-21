@@ -12,6 +12,7 @@ from protobuf_compat import message_to_dict
 
 
 TITLE_CATALOG_PATH = Path('./config/title_catalog.json')
+ITEM_CATALOG_PATH = Path('./config/item_catalog.json')
 
 
 
@@ -360,6 +361,16 @@ config:
         ]
         if not self.max_data['title']:
             raise RuntimeError('当前区服可用称号清单为空')
+        item_catalog = json.loads(ITEM_CATALOG_PATH.read_text(encoding='utf-8'))
+        allowed_items = set(item_catalog.get('item') or [])
+        self.max_data['item'] = [
+            item_id
+            for item_id in self.max_data.get('item', [])
+            if item_id in allowed_items
+        ]
+        if not self.max_data['item']:
+            raise RuntimeError('当前区服可用装扮清单为空')
+        self._sanitize_local_views(allowed_items)
         configured_title = self.settings['config'].get('title', 0)
         if configured_title and configured_title not in allowed_titles:
             logger.warning(
@@ -367,6 +378,43 @@ config:
                 configured_title,
             )
             self.settings['config']['title'] = 0
+
+    def _sanitize_local_views(self, allowed_items):
+        """清理旧配置里已经失效或属于其他区服的装扮 ID。"""
+        views_by_index = self.settings['config'].get('views')
+        if not isinstance(views_by_index, Mapping):
+            self.settings['config']['views'] = {index: [] for index in range(10)}
+            return
+
+        removed = 0
+        for index, views in list(views_by_index.items()):
+            if not isinstance(views, list):
+                views_by_index[index] = []
+                removed += 1
+                continue
+            sanitized = []
+            for view in views:
+                if not isinstance(view, Mapping):
+                    removed += 1
+                    continue
+                item_id = view.get('item_id', 0)
+                if item_id and item_id not in allowed_items:
+                    removed += 1
+                    continue
+                normalized = dict(view)
+                item_id_list = view.get('item_id_list', [])
+                if isinstance(item_id_list, list):
+                    filtered = [
+                        value
+                        for value in item_id_list
+                        if not value or value in allowed_items
+                    ]
+                    removed += len(item_id_list) - len(filtered)
+                    normalized['item_id_list'] = filtered
+                sanitized.append(normalized)
+            views_by_index[index] = sanitized
+        if removed:
+            logger.warning('已从本地装扮页移除 {} 个失效/跨区条目', removed)
 
     def local_response(self, method_name, msg_id, liqi_proto):
         method = liqi_proto.rpc_map.get(method_name)
