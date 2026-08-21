@@ -3,11 +3,10 @@ import json
 import os
 import re
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
-from zoneinfo import ZoneInfo
 
 import requests
 from google.protobuf import descriptor_pb2, descriptor_pool
@@ -25,7 +24,9 @@ LIQI_FILES = {
 TITLE_CATALOG_FILE = ROOT / "config" / "title_catalog.json"
 ITEM_CATALOG_FILE = ROOT / "config" / "item_catalog.json"
 RESOURCE_CATALOG_SCHEMA = 3
-CLIENT_TIMEZONE = ZoneInfo("Asia/Shanghai")
+# 国服资源表使用固定 UTC+8 时间。使用固定偏移而不是系统 IANA 时区库，
+# 避免精简版 Windows Python 缺少 tzdata 时在导入阶段失败。
+CLIENT_TIMEZONE = timezone(timedelta(hours=8), name="Asia/Shanghai")
 EXPIRED_NAME_MARKERS = (
     "已过期",
     "已過期",
