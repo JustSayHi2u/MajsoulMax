@@ -216,6 +216,56 @@ class RuntimeTests(unittest.TestCase):
             [305007],
         )
 
+    def test_item_catalog_deduplicates_only_portrait_frame_visuals(self):
+        items = [
+            {
+                "id": 305510,
+                "category": 5,
+                "type": 5,
+                "icon": "deco/head/frame.jpg",
+                "item_expire": "2021-07-01 05:00:00",
+            },
+            {
+                "id": 30550046,
+                "category": 5,
+                "type": 5,
+                "icon": "deco/head/frame.jpg",
+                "item_expire": "2028-01-01 05:00:00",
+            },
+            {
+                "id": 305500,
+                "category": 5,
+                "type": 5,
+                "icon": "deco/head/sprout.jpg",
+                "item_expire": None,
+            },
+            {
+                "id": 305555,
+                "category": 5,
+                "type": 5,
+                "icon": "deco/head/sprout.jpg",
+                "item_expire": "2020-05-24 05:00:00",
+            },
+            {
+                "id": 305025,
+                "category": 5,
+                "type": 4,
+                "icon": "deco/music/shared.jpg",
+                "item_expire": None,
+            },
+            {
+                "id": 305026,
+                "category": 5,
+                "type": 4,
+                "icon": "deco/music/shared.jpg",
+                "item_expire": None,
+            },
+        ]
+        self.assertEqual(
+            [item["id"] for item in update._deduplicate_head_frames(items)],
+            [30550046, 305500, 305025, 305026],
+        )
+
     def test_runtime_item_catalog_excludes_expired_and_cross_locale_items(self):
         save_settings = mock.patch.object(mod.mod, "SaveSettings")
         save_settings.start()

@@ -101,11 +101,44 @@ def _title_ids_with_local_assets(titles: list[dict], localized_images: dict) -> 
     return _ids_with_local_assets(titles, localized_images)
 
 
+def _deduplicate_head_frames(items: list[dict]) -> list[dict]:
+    """同一头像框图片只保留一个稳定版本，避免赛事批次重复刷屏。"""
+    preferred: dict[str, dict] = {}
+    for item in items:
+        if item.get("type") != 5 or not isinstance(item.get("icon"), str):
+            continue
+        icon = _normalized_asset_path(item["icon"])
+        current = preferred.get(icon)
+        rank = (
+            item.get("item_expire") is None,
+            item.get("item_expire") or "",
+            item["id"],
+        )
+        if current is None:
+            preferred[icon] = item
+            continue
+        current_rank = (
+            current.get("item_expire") is None,
+            current.get("item_expire") or "",
+            current["id"],
+        )
+        if rank > current_rank:
+            preferred[icon] = item
+
+    preferred_ids = {item["id"] for item in preferred.values()}
+    return [
+        item
+        for item in items
+        if item.get("type") != 5 or item.get("id") in preferred_ids
+    ]
+
+
 def _item_ids_with_local_assets(items: list[dict], localized_images: dict) -> list[int]:
-    """移除无图片的过期墓碑条目和跨区装扮。"""
+    """移除不可用资源并合并视觉完全相同的赛事头像框批次。"""
     decorations = [
         item for item in items if isinstance(item, dict) and item.get("category") == 5
     ]
+    decorations = _deduplicate_head_frames(decorations)
     return _ids_with_local_assets(decorations, localized_images)
 
 
