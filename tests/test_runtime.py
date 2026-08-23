@@ -701,12 +701,27 @@ class RuntimeTests(unittest.TestCase):
         plugin.safe["main_character_id"] = 200001
         real_character = liqi_pb2.Character(charid=200001, level=2, exp=120)
         plugin.safe["characters"] = [real_character]
+        plugin.settings["config"]["character"] = 200099
+        plugin.settings["config"]["characters"] = {200099: 409902}
         plugin.settings["config"]["title"] = 600166
+        plugin.settings["config"]["views_index"] = 0
+        plugin.settings["config"]["views"] = {
+            0: [
+                {
+                    "slot": 5,
+                    "item_id": 30550042,
+                    "type": 0,
+                    "item_id_list": [],
+                }
+            ]
+        }
+        plugin.settings["config"]["loading_image"] = [260203]
         plugin.settings["config"]["local_display"] = {
             "nickname": "本地测试名",
             "rank_4p": {"id": 10601, "score": 10000},
             "rank_3p": {"id": 20601, "score": 10000},
         }
+        plugin.restore_lobby_account_info = True
 
         parser = liqi_new.LiqiProto()
         method = ".lq.Lobby.fetchAccountInfo"
@@ -742,11 +757,48 @@ class RuntimeTests(unittest.TestCase):
         )
         response = FlowMessage(response_bytes, from_client=False)
         modify, drop, modified, inject, _ = plugin.main(response, parser)
-        self.assertFalse(modify)
+        self.assertTrue(modify)
         self.assertFalse(drop)
         self.assertFalse(inject)
-        self.assertEqual(modified, b"")
-        self.assertEqual(response.content, response_bytes)
+        envelope = basic_pb2.BaseMessage()
+        envelope.ParseFromString(modified[3:])
+        displayed_account = liqi_pb2.ResAccountInfo.FromString(envelope.data).account
+        self.assertEqual(displayed_account.avatar_id, 409902)
+        self.assertEqual(displayed_account.avatar_frame, 30550042)
+        self.assertEqual(displayed_account.nickname, "本地测试名")
+        self.assertEqual(displayed_account.title, 600166)
+        self.assertEqual(list(displayed_account.loading_image), [260203])
+        self.assertEqual(
+            (displayed_account.level.id, displayed_account.level.score),
+            (10402, 2345),
+        )
+        self.assertEqual(
+            (displayed_account.level3.id, displayed_account.level3.score),
+            (20303, 987),
+        )
+        self.assertFalse(plugin.restore_lobby_account_info)
+
+        profile_parser = liqi_new.LiqiProto()
+        profile_request = FlowMessage(
+            rpc_frame(
+                liqi_new.MsgType.Req,
+                79,
+                method,
+                liqi_pb2.message_class(profile_parser.rpc_map[method]["req"])(),
+            ),
+            from_client=True,
+        )
+        plugin.main(profile_request, profile_parser)
+        profile_parser.parse(profile_request)
+        manual_profile_bytes = rpc_frame(
+            liqi_new.MsgType.Res, 79, "", account_info
+        )
+        manual_profile = FlowMessage(manual_profile_bytes, from_client=False)
+        profile_result = plugin.main(manual_profile, profile_parser)
+        self.assertFalse(profile_result[0])
+        self.assertFalse(profile_result[1])
+        self.assertFalse(profile_result[3])
+        self.assertEqual(manual_profile.content, manual_profile_bytes)
 
         finish_reward = liqi_pb2.NotifyGameFinishRewardV2(mode_id=12)
         finish_reward.level_change.origin.id = 10402
@@ -802,7 +854,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertNotIn(
             ".lq.NotifyGameFinishRewardV2", plugin.PREVIEW_SKIP_NOTIFICATIONS
         )
-        self.assertIn(method, plugin.PREVIEW_SKIP_RESPONSES)
+        self.assertNotIn(method, plugin.PREVIEW_SKIP_RESPONSES)
 
         empty_finish_bytes = b"\x01" + basic_pb2.BaseMessage(
             method_name=".lq.NotifyGameFinishRewardV2",
@@ -814,6 +866,80 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(drop)
         self.assertFalse(inject)
         self.assertEqual(modified, b"")
+
+    def test_post_game_account_update_preserves_rewards_and_local_character(self):
+        save_settings = mock.patch.object(mod.mod, "SaveSettings")
+        save_settings.start()
+        self.addCleanup(save_settings.stop)
+        plugin = mod.mod("test")
+        plugin.settings["config"]["character"] = 200099
+        plugin.settings["config"]["characters"] = {
+            200001: 400102,
+            200099: 409902,
+        }
+        server_character = liqi_pb2.Character(
+            charid=200001,
+            skin=400101,
+            level=2,
+            exp=120,
+        )
+        plugin.safe["characters"] = [server_character]
+
+        notification = liqi_pb2.NotifyAccountUpdate()
+        numerical = notification.update.numerical.add()
+        numerical.id = 100001
+        numerical.final = 5678
+        changed_character = notification.update.character.characters.add()
+        changed_character.charid = 200001
+        changed_character.skin = 400101
+        changed_character.level = 3
+        changed_character.exp = 456
+        notification.update.main_character.character_id = 200001
+        notification.update.main_character.skin_id = 400101
+        original_numerical = numerical.SerializeToString()
+
+        frame = b"\x01" + basic_pb2.BaseMessage(
+            method_name=".lq.NotifyAccountUpdate",
+            data=notification.SerializeToString(),
+        ).SerializeToString()
+        modify, drop, modified, inject, _ = plugin.main(
+            FlowMessage(frame, from_client=False),
+            liqi_new.LiqiProto(),
+        )
+
+        self.assertTrue(modify)
+        self.assertFalse(drop)
+        self.assertFalse(inject)
+        envelope = basic_pb2.BaseMessage()
+        envelope.ParseFromString(modified[1:])
+        displayed = liqi_pb2.NotifyAccountUpdate.FromString(envelope.data)
+        self.assertEqual(
+            displayed.update.numerical[0].SerializeToString(),
+            original_numerical,
+        )
+        self.assertEqual(
+            (
+                displayed.update.main_character.character_id,
+                displayed.update.main_character.skin_id,
+            ),
+            (200099, 409902),
+        )
+        displayed_character = displayed.update.character.characters[0]
+        self.assertEqual(
+            (
+                displayed_character.charid,
+                displayed_character.skin,
+                displayed_character.level,
+                displayed_character.exp,
+            ),
+            (200001, 400102, 5, 0),
+        )
+        self.assertTrue(displayed_character.is_upgraded)
+        self.assertEqual(list(displayed_character.rewarded_level), [1, 2, 3, 4, 5])
+        self.assertEqual(
+            (server_character.skin, server_character.level, server_character.exp),
+            (400101, 3, 456),
+        )
 
     def test_preview_auth_game_changes_only_local_players_appearance(self):
         save_settings = mock.patch.object(mod.mod, "SaveSettings")
@@ -911,7 +1037,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(other_player.character.level, 2)
         self.assertFalse(other_player.character.is_upgraded)
         self.assertNotIn(method, plugin.PREVIEW_SKIP_RESPONSES)
-        self.assertIn(".lq.Lobby.fetchAccountInfo", plugin.PREVIEW_SKIP_RESPONSES)
+        self.assertNotIn(".lq.Lobby.fetchAccountInfo", plugin.PREVIEW_SKIP_RESPONSES)
         self.assertIn(".lq.Lobby.fetchGameRecord", plugin.PREVIEW_SKIP_RESPONSES)
 
     def test_profile_statistics_add_local_rank_aliases_only_for_self(self):

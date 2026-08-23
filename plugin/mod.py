@@ -89,7 +89,6 @@ class mod:
         '.lq.Lobby.createRoom',
         '.lq.Lobby.fetchRoom',
         '.lq.Lobby.fetchAnnouncement',
-        '.lq.Lobby.fetchAccountInfo',
         '.lq.Lobby.fetchGameRecord',
     }
 
@@ -97,6 +96,7 @@ class mod:
         self.version = version
         self.safe = {}
         self.contract = ''
+        self.restore_lobby_account_info = False
         self.yaml = YAML()
         self.max_data = {}
         self.LoadSettings()
@@ -451,7 +451,34 @@ config:
                     data = liqi_pb2.NotifyAccountUpdate()
                     data.ParseFromString(msg_block.data)
                     if data.update.HasField('character'):
-                        drop = True
+                        # 对局结束会下发真实角色的好感度增量。保留通知中的
+                        # 金币等奖励，只把角色部分继续表现为本地满好感，避免
+                        # 整包丢弃，也避免客户端角色缓存退回服务器状态。
+                        modify = True
+                        for character in data.update.character.characters:
+                            for server_character in self.safe.get('characters', ()):
+                                if server_character.charid == character.charid:
+                                    server_character.CopyFrom(character)
+                                    break
+                            character.level = 5
+                            character.exp = 0
+                            character.is_upgraded = True
+                            character.ClearField('rewarded_level')
+                            character.rewarded_level.extend([1, 2, 3, 4, 5])
+                            skin = self.settings['config']['characters'].get(
+                                character.charid
+                            )
+                            if skin:
+                                character.skin = skin
+                    if data.update.HasField('main_character'):
+                        # 官方会在返回大厅时刷新服务器真实看板娘。只改写发往
+                        # 本机的这两个外观字段，通知中的其他奖励照常交给客户端。
+                        modify = True
+                        character_id = self.settings['config']['character']
+                        data.update.main_character.character_id = character_id
+                        data.update.main_character.skin_id = self.settings['config'][
+                            'characters'
+                        ][character_id]
                 case '.lq.NotifyRoomPlayerUpdate':
                     modify = True
                     data = liqi_pb2.NotifyRoomPlayerUpdate()
@@ -480,6 +507,9 @@ config:
                 case '.lq.NotifyGameFinishRewardV2':
                     data = liqi_pb2.NotifyGameFinishRewardV2()
                     data.ParseFromString(msg_block.data)
+                    # 客户端离开结算页时会再取一次本人 AccountInfo，并用它
+                    # 重建大厅缓存；只允许紧随本局结算的那一次响应恢复本地外观。
+                    self.restore_lobby_account_info = True
                     # 终局通知同时承载真实段位、宝箱等奖励和人物好感度。
                     # 只遮蔽发往本机的好感度显示，其他结算字段保持服务器原值。
                     if data.HasField('main_character'):
@@ -873,8 +903,12 @@ config:
                     case '.lq.Lobby.fetchAccountInfo':  # 个人信息页和游戏结束
                         data = liqi_pb2.ResAccountInfo()
                         data.ParseFromString(msg_block.data)
-                        if data.account.account_id == self.safe['account_id']:
+                        if (
+                            self.restore_lobby_account_info
+                            and data.account.account_id == self.safe['account_id']
+                        ):
                             modify = True
+                            self.restore_lobby_account_info = False
                             data.account.avatar_id = self.settings['config'][
                                 'characters'][self.settings['config']['character']]
                             for view in self.settings['config']['views'][self.settings['config']['views_index']]:
@@ -887,7 +921,9 @@ config:
                             data.account.loading_image.extend(
                                 self.settings['config']['loading_image'])
                             data.account.verified = self.settings['config']['verified']
-                            self.ApplyLocalDisplay(data.account)
+                            # 结算后的大厅也会消费这条响应。恢复本地外观和昵称，
+                            # 但段位与分数必须保持服务器真值，避免结算前后跳分。
+                            self.ApplyLocalDisplay(data.account, include_rank=False)
                         # if self.settings['config']['show_server']:
                         #     match self.get_zone_id(data.account.account_id):
                         #         case 0:

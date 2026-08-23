@@ -72,6 +72,9 @@ mitmproxy 首次启动会在 `%USERPROFILE%\.mitmproxy` 生成本机 CA。启动
 专用 Chrome 数据保存在 `.runtime\chrome-profile-windows`。普通 Chrome、Edge、Steam
 和其他程序不会使用本项目的 PAC。不要在专用 Chrome 中登录正式账号或访问无关网站。
 
+完成一局返回大厅时，插件会在紧随结算的本人账号刷新中恢复本地看板娘和外观缓存；
+服务器真实段位、分数及奖励保持不变，平时手动打开个人资料页也不会触发这次恢复逻辑。
+
 ## 更新与官方新资源
 
 游戏更新后正常停止并重新启动即可。联网启动会：

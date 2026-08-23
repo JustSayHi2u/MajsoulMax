@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)
 
 UPSTREAM_VERSION = "v2026.07.07"
-VERSION = "v2026.08.21-modern.18"
+VERSION = "v2026.08.23-modern.19"
 DEFAULT_LIQI_VERSION = "0.16.257-4.0.45"
 
 logger.remove()
