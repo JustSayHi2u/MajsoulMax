@@ -418,6 +418,49 @@ config:
         if removed:
             logger.warning('已从本地装扮页移除 {} 个失效/跨区条目', removed)
 
+    def _default_skin_for_character(self, character_id):
+        """优先使用 max_data 下发的官方初始皮肤，再回退旧版编号推导。"""
+        init_skins = self.max_data.get('character_init_skin')
+        if isinstance(init_skins, Mapping):
+            mapped = init_skins.get(character_id)
+            if mapped is None:
+                mapped = init_skins.get(str(character_id))
+            if isinstance(mapped, int) and not isinstance(mapped, bool) and mapped > 0:
+                return mapped
+        suffix = str(character_id)[4:]
+        if suffix.isdigit():
+            return int(f'40{suffix}01')
+        return 400101
+
+    def _character_skin(self, character_id):
+        """安全获取角色当前皮肤，避免配置缺失时触发 KeyError。"""
+        characters = self.settings['config'].get('characters')
+        if isinstance(characters, Mapping):
+            skin = characters.get(character_id)
+            if isinstance(skin, int) and not isinstance(skin, bool) and skin > 0:
+                return skin
+        return self._default_skin_for_character(character_id)
+
+    @staticmethod
+    def _resolve_view_item_id(view):
+        """解析普通或随机装扮槽位；随机池为空时安全回退而不抛 IndexError。"""
+        if not isinstance(view, Mapping):
+            return 0
+        if view.get('type', 0) == 0:
+            item_id = view.get('item_id', 0)
+            return item_id if isinstance(item_id, int) and not isinstance(item_id, bool) else 0
+        raw_pool = view.get('item_id_list')
+        if isinstance(raw_pool, list):
+            choices = [
+                value
+                for value in raw_pool
+                if isinstance(value, int) and not isinstance(value, bool) and value > 0
+            ]
+            if choices:
+                return random.choice(choices)
+        fallback = view.get('item_id', 0)
+        return fallback if isinstance(fallback, int) and not isinstance(fallback, bool) else 0
+
     def local_response(self, method_name, msg_id, liqi_proto):
         method = liqi_proto.rpc_map.get(method_name)
         if method is None:
@@ -476,9 +519,9 @@ config:
                         modify = True
                         character_id = self.settings['config']['character']
                         data.update.main_character.character_id = character_id
-                        data.update.main_character.skin_id = self.settings['config'][
-                            'characters'
-                        ][character_id]
+                        data.update.main_character.skin_id = self._character_skin(
+                            character_id
+                        )
                 case '.lq.NotifyRoomPlayerUpdate':
                     modify = True
                     data = liqi_pb2.NotifyRoomPlayerUpdate()
@@ -748,9 +791,10 @@ config:
                             character.level = 5
                             character.rewarded_level.extend([1, 2, 3, 4, 5])
                             if c not in character_keys:
-                                self.settings['config']['characters'][c] = int(
-                                    '40'+str(c)[4:]+'01')
-                            character.skin = self.settings['config']['characters'][c]
+                                self.settings['config']['characters'][c] = (
+                                    self._default_skin_for_character(c)
+                                )
+                            character.skin = self._character_skin(c)
                             if self.settings['config']['emoji']:
                                 character.extra_emoji.extend(
                                     self.max_data['emoji'][character.charid])
@@ -780,15 +824,14 @@ config:
                         self.safe['title'] = data.account.title
                         self.safe['loading_image'] = data.account.loading_image
                         # START
-                        if self.settings['config']['character'] in self.settings['config']['characters'].keys():
-                            data.account.avatar_id = self.settings['config'][
-                                'characters'][self.settings['config']['character']]
-                        else:
-                            data.account.avatar_id = int(
-                                '40'+str(self.settings['config']['character'])[4:]+'01')
+                        data.account.avatar_id = self._character_skin(
+                            self.settings['config']['character']
+                        )
                         for view in self.settings['config']['views'][self.settings['config']['views_index']]:
-                            if view['slot'] == 5:
-                                data.account.avatar_frame = view['item_id']
+                            if view.get('slot') == 5:
+                                frame_id = self._resolve_view_item_id(view)
+                                if frame_id:
+                                    data.account.avatar_frame = frame_id
                         if self.settings['config']['nickname'] != '':
                             data.account.nickname = self.settings['config']['nickname']
                         data.account.title = self.settings['config']['title']
@@ -862,7 +905,9 @@ config:
                                     p.avatar_id = p.character.skin = item['skin_id']
                                 else:
                                     p.character.charid = self.settings['config']['character']
-                                    p.avatar_id = p.character.skin = self.settings['config']['characters'][self.settings['config']['character']]
+                                    p.avatar_id = p.character.skin = self._character_skin(
+                                        self.settings['config']['character']
+                                    )
                                 if self.settings['config']['emoji']:
                                     p.character.extra_emoji.extend(
                                         self.max_data['emoji'][p.character.charid])
@@ -871,15 +916,14 @@ config:
                                 p.title = self.settings['config']['title']
                                 p.ClearField('views')
                                 for view in self.settings['config']['views'][self.settings['config']['views_index']]:
+                                    chosen_item_id = self._resolve_view_item_id(view)
+                                    if not chosen_item_id:
+                                        continue
                                     view_slot = p.views.add()
-                                    #json_format.ParseDict(view, view_slot)
                                     view_slot.slot = view['slot']
-                                    if view['type'] == 0: # 非随机装扮
-                                        view_slot.item_id = view['item_id']
-                                    else: # 随机装扮，要自己抽
-                                        view_slot.item_id = random.choice(view['item_id_list'])
+                                    view_slot.item_id = chosen_item_id
                                     if view['slot'] == 5:
-                                        p.avatar_frame = view['item_id']
+                                        p.avatar_frame = chosen_item_id
                                 p.verified = self.settings['config']['verified']
                                 self.ApplyLocalDisplay(p)
 
@@ -909,11 +953,14 @@ config:
                         ):
                             modify = True
                             self.restore_lobby_account_info = False
-                            data.account.avatar_id = self.settings['config'][
-                                'characters'][self.settings['config']['character']]
+                            data.account.avatar_id = self._character_skin(
+                                self.settings['config']['character']
+                            )
                             for view in self.settings['config']['views'][self.settings['config']['views_index']]:
-                                if view['slot'] == 5:
-                                    data.account.avatar_frame = view['item_id']
+                                if view.get('slot') == 5:
+                                    frame_id = self._resolve_view_item_id(view)
+                                    if frame_id:
+                                        data.account.avatar_frame = frame_id
                             if self.settings['config']['nickname'] != '':
                                 data.account.nickname = self.settings['config']['nickname']
                             data.account.title = self.settings['config']['title']
@@ -1046,9 +1093,10 @@ config:
                             character.level = 5
                             character.rewarded_level.extend([1, 2, 3, 4, 5])
                             if c not in character_keys:
-                                self.settings['config']['characters'][c] = int(
-                                    '40'+str(c)[4:]+'01')
-                            character.skin = self.settings['config']['characters'][c]
+                                self.settings['config']['characters'][c] = (
+                                    self._default_skin_for_character(c)
+                                )
+                            character.skin = self._character_skin(c)
                             if self.settings['config']['emoji']:
                                 character.extra_emoji.extend(
                                     self.max_data['emoji'][character.charid])
@@ -1140,7 +1188,9 @@ config:
                                     account.avatar_id = account.character.skin = item['skin_id']
                                 else:
                                     account.character.charid = self.settings['config']['character']
-                                    account.avatar_id = account.character.skin = self.settings['config']['characters'][self.settings['config']['character']]
+                                    account.avatar_id = account.character.skin = self._character_skin(
+                                        self.settings['config']['character']
+                                    )
 
                                 if self.settings['config']['emoji']:
                                     account.character.extra_emoji.extend(
@@ -1150,15 +1200,14 @@ config:
                                 account.title = self.settings['config']['title']
                                 account.ClearField('views')
                                 for view in self.settings['config']['views'][self.settings['config']['views_index']]:
+                                    chosen_item_id = self._resolve_view_item_id(view)
+                                    if not chosen_item_id:
+                                        continue
                                     view_slot = account.views.add()
-                                    #json_format.ParseDict(view, view_slot)
                                     view_slot.slot = view['slot']
-                                    if view['type'] == 0: # 非随机装扮
-                                        view_slot.item_id = view['item_id']
-                                    else: # 随机装扮，要自己抽
-                                        view_slot.item_id = random.choice(view['item_id_list'])
+                                    view_slot.item_id = chosen_item_id
                                     if view['slot'] == 5:
-                                        account.avatar_frame = view['item_id']
+                                        account.avatar_frame = chosen_item_id
                                 account.verified = self.settings['config']['verified']
                             elif self.settings['config']['safe_mode']:
                                 account.character.charid=200001

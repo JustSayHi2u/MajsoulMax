@@ -1183,6 +1183,76 @@ class RuntimeTests(unittest.TestCase):
         )
         self.assertEqual(modified.character_info.main_character_id, 200001)
 
+    def test_auth_game_handles_random_avatar_frame_and_empty_random_pool(self):
+        save_settings = mock.patch.object(mod.mod, "SaveSettings")
+        save_settings.start()
+        self.addCleanup(save_settings.stop)
+        plugin = mod.mod("test")
+        plugin.safe["account_id"] = 12345
+        plugin.settings["config"]["character"] = 200001
+        plugin.settings["config"]["characters"] = {200001: 400102}
+        plugin.settings["config"]["views_index"] = 0
+        plugin.settings["config"]["views"] = {
+            0: [
+                {
+                    "slot": 5,
+                    "item_id": 0,
+                    "type": 1,
+                    "item_id_list": [30550042],
+                },
+                {
+                    "slot": 2,
+                    "item_id": 0,
+                    "type": 1,
+                    "item_id_list": [],
+                },
+            ]
+        }
+
+        parser = liqi_new.LiqiProto()
+        method = ".lq.FastTest.authGame"
+        request = FlowMessage(
+            rpc_frame(
+                liqi_new.MsgType.Req,
+                91,
+                method,
+                liqi_pb2.message_class(parser.rpc_map[method]["req"])(),
+            ),
+            from_client=True,
+        )
+        plugin.main(request, parser)
+        parser.parse(request)
+
+        auth_game = liqi_pb2.ResAuthGame()
+        local_player = auth_game.players.add(account_id=12345, avatar_id=400101)
+        local_player.character.charid = 200001
+        local_player.character.skin = 400101
+        response = FlowMessage(
+            rpc_frame(liqi_new.MsgType.Res, 91, "", auth_game),
+            from_client=False,
+        )
+        modify, _, modified_frame, _, _ = plugin.main(response, parser)
+        self.assertTrue(modify)
+
+        envelope = basic_pb2.BaseMessage()
+        envelope.ParseFromString(modified_frame[3:])
+        modified = liqi_pb2.ResAuthGame.FromString(envelope.data)
+        player = modified.players[0]
+        self.assertEqual(player.avatar_frame, 30550042)
+        self.assertEqual([(v.slot, v.item_id) for v in player.views], [(5, 30550042)])
+
+    def test_default_skin_prefers_max_data_init_skin_mapping_and_avoids_keyerror(self):
+        save_settings = mock.patch.object(mod.mod, "SaveSettings")
+        save_settings.start()
+        self.addCleanup(save_settings.stop)
+        plugin = mod.mod("test")
+        plugin.max_data["character_init_skin"] = {209999: 499991}
+        plugin.settings["config"]["character"] = 209999
+        plugin.settings["config"]["characters"] = {}
+
+        self.assertEqual(plugin._character_skin(209999), 499991)
+        self.assertEqual(plugin._character_skin(200016), 401601)
+
 
 if __name__ == "__main__":
     unittest.main()
