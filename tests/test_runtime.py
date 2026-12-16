@@ -1253,6 +1253,20 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(plugin._character_skin(209999), 499991)
         self.assertEqual(plugin._character_skin(200016), 401601)
 
+    def test_pac_host_allowlist_accepts_lan_and_wireguard_but_rejects_public(self):
+        with mock.patch.dict("os.environ", {"MAJSOULMAX_OFFLINE": "1"}):
+            import addons
+
+        allowed = addons.MajsoulMaxAddon._is_allowed_pac_host
+        self.assertTrue(allowed("127.0.0.1"))
+        self.assertTrue(allowed("localhost"))
+        self.assertTrue(allowed("macmini-uu.local"))
+        self.assertTrue(allowed("192.168.112.121"))
+        self.assertTrue(allowed("10.8.0.2"))
+        self.assertTrue(allowed("home.pararealm.cn"))
+        self.assertFalse(allowed("example.com"))
+        self.assertFalse(allowed("8.8.8.8"))
+
 
 if __name__ == "__main__":
     unittest.main()

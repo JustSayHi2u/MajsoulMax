@@ -1,4 +1,5 @@
 import asyncio
+import ipaddress
 import os
 from pathlib import Path
 from sys import stdout
@@ -300,13 +301,39 @@ class MajsoulMaxAddon:
     def websocket_end(self, flow: http.HTTPFlow):
         self.liqi_parsers.pop(flow.id, None)
 
+    @staticmethod
+    def _is_allowed_pac_host(host: str) -> bool:
+        normalized = host.strip().lower().rstrip(".")
+        if not normalized:
+            return False
+        if normalized in {"127.0.0.1", "localhost", "::1"}:
+            return True
+        if normalized.endswith(".local"):
+            return True
+        extra_hosts = {
+            item.strip().lower().rstrip(".")
+            for item in os.getenv("MAJSOULMAX_PAC_HOSTS", "home.pararealm.cn").split(",")
+            if item.strip()
+        }
+        if normalized in extra_hosts:
+            return True
+        try:
+            addr = ipaddress.ip_address(normalized)
+            return addr.is_private or addr.is_loopback or addr.is_link_local
+        except ValueError:
+            return False
+
     def request(self, flow: http.HTTPFlow):
         if (
-            flow.request.host in {"127.0.0.1", "localhost"}
-            and flow.request.path == "/majsoulmax.pac"
+            flow.request.path == "/majsoulmax.pac"
+            and self._is_allowed_pac_host(flow.request.host)
         ):
             pac = (ROOT / "config" / "majsoul-proxy.pac").read_text(encoding="utf-8")
-            pac = pac.replace("__PROXY_HOST__", os.getenv("MAJSOULMAX_HOST", "127.0.0.1"))
+            default_host = os.getenv("MAJSOULMAX_HOST", "127.0.0.1")
+            pac_host = flow.request.host or (
+                "127.0.0.1" if default_host in {"0.0.0.0", "::"} else default_host
+            )
+            pac = pac.replace("__PROXY_HOST__", pac_host)
             pac = pac.replace("__PROXY_PORT__", os.getenv("MAJSOULMAX_PORT", "23410"))
             pac = pac.replace("__PROXY_ASSETS__", "true" if REPLACE_ENABLE else "false")
             flow.response = http.Response.make(
