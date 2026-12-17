@@ -14,15 +14,25 @@ class MsgType(Enum):
     Res = 3
 
 
+_RPC_MAP_CACHE = None
+
+
+def _load_rpc_map():
+    global _RPC_MAP_CACHE
+    if _RPC_MAP_CACHE is None:
+        rpc_path = Path(__file__).resolve().parent / "proto" / "liqi.json"
+        with rpc_path.open("r", encoding="utf-8") as file:
+            _RPC_MAP_CACHE = json.load(file)
+    return _RPC_MAP_CACHE
+
+
 class LiqiProto:
     def __init__(self):
         # 解析一局的WS消息队列
         self.tot = 0  # 当前总共解析的包数量
         # (method_name:str,pb.MethodObj) for 256 sliding windows; req->res
         self.res_type = {}  # int -> (method_name,pb2obj)
-        rpc_path = Path(__file__).resolve().parent / "proto" / "liqi.json"
-        with rpc_path.open("r", encoding="utf-8") as file:
-            self.rpc_map = json.load(file)
+        self.rpc_map = _load_rpc_map()
 
     def parse(self, flow_msg):
         # parse一帧WS flow msg，要求按顺序parse

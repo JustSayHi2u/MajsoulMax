@@ -37,7 +37,7 @@ if [[ -f "$PID_FILE" ]]; then
 fi
 
 if [[ "$proxy_is_running" != true ]]; then
-  nohup env MAJSOULMAX_HOST="$PROXY_HOST" MAJSOULMAX_PORT="$PROXY_PORT" \
+  nohup env PYTHONUNBUFFERED=1 MAJSOULMAX_HOST="$PROXY_HOST" MAJSOULMAX_PORT="$PROXY_PORT" \
     MAJSOULMAX_OFFLINE="${MAJSOULMAX_OFFLINE:-0}" \
     "$PYTHON_BIN" "$PROJECT_DIR/addons.py" >>"$PROXY_LOG" 2>&1 </dev/null &
   proxy_pid=$!
