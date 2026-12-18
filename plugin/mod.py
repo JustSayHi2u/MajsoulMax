@@ -347,8 +347,11 @@ config:
             )
 
     def SaveSettings(self):
-        with open('./config/settings.mod.yaml', 'w', encoding='utf-8') as f:
-            self.yaml.dump(self.settings, f)
+        try:
+            with open('./config/settings.mod.yaml', 'w', encoding='utf-8') as f:
+                self.yaml.dump(self.settings, f)
+        except OSError as error:
+            logger.warning('保存 settings.mod.yaml 失败（不影响当前内存生效）：{}', error)
 
     def load_max_data(self):
         with open('./config/max_data.yaml', 'r', encoding='utf-8') as f:
